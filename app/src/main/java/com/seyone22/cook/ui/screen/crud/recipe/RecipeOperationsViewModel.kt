@@ -291,11 +291,11 @@ class RecipeOperationsViewModel(
 
                 // Instructions operations (Add/Update/Delete)
                 val instructionsToAdd =
-                    instructions.filter { it != null && currentInstructions.find { i -> i!!.id == it.id } == null }
+                    instructions.filter { it != null && currentInstructions.filterNotNull().none { i -> i.id == it.id } }
                 val instructionsToUpdate =
-                    instructions.filter { it != null && currentInstructions.find { i -> i!!.id == it.id } != null }
+                    instructions.filter { it != null && currentInstructions.filterNotNull().any { i -> i.id == it.id } }
                 val instructionsToDelete =
-                    currentInstructions.filter { it != null && instructions.find { i -> i!!.id == it.id } == null }
+                    currentInstructions.filterNotNull().filter { current -> instructions.none { it != null && it.id == current.id } }
 
                 instructionsToAdd.forEach { instruction ->
                     instructionRepository.insertInstruction(instruction!!)
@@ -304,16 +304,16 @@ class RecipeOperationsViewModel(
                     instructionRepository.updateInstruction(instruction!!)
                 }
                 instructionsToDelete.forEach { instruction ->
-                    instructionRepository.deleteInstruction(instruction!!)
+                    instructionRepository.deleteInstruction(instruction)
                 }
 
                 // Recipe Ingredients operations (Add/Update/Delete)
                 val recipeIngredientsToAdd =
-                    recipeIngredients.filter { it != null && currentRecipeIngredients.find { i -> i!!.id == it.id } == null }
+                    recipeIngredients.filter { it != null && currentRecipeIngredients.filterNotNull().none { i -> i.id == it.id } }
                 val recipeIngredientsToUpdate =
-                    recipeIngredients.filter { it != null && currentRecipeIngredients.find { i -> i!!.id == it.id } != null }
+                    recipeIngredients.filter { it != null && currentRecipeIngredients.filterNotNull().any { i -> i.id == it.id } }
                 val recipeIngredientsToDelete =
-                    currentRecipeIngredients.filter { it != null && recipeIngredients.find { i -> i!!.id == it.id } == null }
+                    currentRecipeIngredients.filterNotNull().filter { current -> recipeIngredients.none { it != null && it.id == current.id } }
 
                 recipeIngredientsToAdd.forEach { recipeIngredient ->
                     recipeIngredientRepository.insertRecipeIngredient(recipeIngredient!!)
@@ -322,22 +322,20 @@ class RecipeOperationsViewModel(
                     recipeIngredientRepository.updateRecipeIngredient(recipeIngredient!!)
                 }
                 recipeIngredientsToDelete.forEach { recipeIngredient ->
-                    recipeIngredientRepository.deleteRecipeIngredient(recipeIngredient!!)
+                    recipeIngredientRepository.deleteRecipeIngredient(recipeIngredient)
                 }
 
                 // Images operations (Add/Delete) - Match by imagePath to avoid ID mismatch bugs
-                val imagesToDelete = currentImages.filter { current ->
-                    images.none { newImg -> newImg?.imagePath == current?.imagePath }
+                val imagesToDelete = currentImages.filterNotNull().filter { current ->
+                    images.none { newImg -> newImg?.imagePath == current.imagePath }
                 }
                 val imagesToAdd = images.filter { newImg ->
-                    newImg != null && currentImages.none { current -> current?.imagePath == newImg.imagePath }
+                    newImg != null && currentImages.filterNotNull().none { current -> current.imagePath == newImg.imagePath }
                 }
 
                 imagesToDelete.forEach { image ->
-                    image?.let {
-                        recipeImageRepository.deleteRecipeImage(it)
-                        imageHelper.deleteImageFromInternalStorage(Uri.parse(it.imagePath))
-                    }
+                    recipeImageRepository.deleteRecipeImage(image)
+                    imageHelper.deleteImageFromInternalStorage(Uri.parse(image.imagePath))
                 }
 
                 imagesToAdd.forEach { image ->
@@ -360,22 +358,37 @@ class RecipeOperationsViewModel(
                     }
                 }
 
-                // Tag operations (Add/Delete)
-                val tagsToAdd = recipeTags.map { RecipeTag(recipeId = recipe.id, tagId = it.id) }
-                    .filter { currentTags.find { i -> i!!.recipeId == it.recipeId && i.tagId == it.tagId } == null }
+                // Resolve any newly created/modified tags first
+                val finalRecipeTags = recipeTags.map { tag ->
+                    if (tag.id == 0L || tag.id == null) {
+                        val existingTag = tagRepository.getTagByName(tag.name).firstOrNull()
+                        if (existingTag != null) {
+                            existingTag
+                        } else {
+                            val newId = tagRepository.insertTag(tag)
+                            tag.copy(id = newId)
+                        }
+                    } else {
+                        tag
+                    }
+                }
+
+                // Tag operations (Add/Delete) using final resolved tag IDs
+                val tagsToAdd = finalRecipeTags.map { RecipeTag(recipeId = recipe.id, tagId = it.id) }
+                    .filter { newTag -> currentTags.filterNotNull().none { current -> current.recipeId == newTag.recipeId && current.tagId == newTag.tagId } }
                 val tagsToDelete =
-                    currentTags.filter { it != null && recipeTags.find { i -> i.id == it.tagId && recipe.id == it.recipeId } == null }
+                    currentTags.filterNotNull().filter { current -> finalRecipeTags.none { newTag -> newTag.id == current.tagId && recipe.id == current.recipeId } }
 
                 tagsToAdd.forEach { tag ->
                     recipeTagRepository.insertRecipeTag(tag)
                 }
                 tagsToDelete.forEach { tag ->
-                    recipeTagRepository.deleteRecipeTag(tag!!)
+                    recipeTagRepository.deleteRecipeTag(tag)
                 }
             }
             return true
         } catch (e: Exception) {
-            e.printStackTrace()
+            Log.e("RecipeOperationsVM", "updateRecipe failed", e)
             return false
         }
     }

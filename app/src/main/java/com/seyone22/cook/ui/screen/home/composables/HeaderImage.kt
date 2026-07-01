@@ -12,6 +12,8 @@ import androidx.compose.material3.carousel.HorizontalMultiBrowseCarousel
 import androidx.compose.material3.carousel.HorizontalUncontainedCarousel
 import androidx.compose.material3.carousel.rememberCarouselState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.painter.Painter
@@ -40,8 +42,9 @@ fun HeaderImage(
                 .clip(RoundedCornerShape(12.dp))
         )
     } else {
+        val currentImages by rememberUpdatedState(images)
         HorizontalMultiBrowseCarousel(
-            state = rememberCarouselState { images.size },
+            state = rememberCarouselState { currentImages.size },
             preferredItemWidth = 600.dp,
             itemSpacing = 16.dp,
             modifier = modifier.padding(bottom = 16.dp)

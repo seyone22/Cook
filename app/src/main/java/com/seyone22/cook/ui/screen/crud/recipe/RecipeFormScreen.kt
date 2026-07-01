@@ -296,7 +296,7 @@ fun RecipeFormScreen(
                                 isSaving = true // Start loading
                                 try {
                                     if (mode == RecipeFormMode.EDIT) {
-                                        viewModel.updateRecipe(
+                                        val success = viewModel.updateRecipe(
                                             formState.value.toRecipe(recipeId),
                                             formState.value.photos.map { uri ->
                                                 RecipeImage(imagePath = uri.toString(), recipeId = recipeId!!)
@@ -308,6 +308,12 @@ fun RecipeFormScreen(
                                             formState.value.recipeTags,
                                             context
                                         )
+                                        if (success) {
+                                            navController.popBackStack()
+                                        } else {
+                                            isSaving = false
+                                            Log.e("RecipeFormScreen", "updateRecipe returned false")
+                                        }
                                     } else {
                                         viewModel.saveRecipe(
                                             formState.value.toRecipe(
@@ -321,10 +327,10 @@ fun RecipeFormScreen(
                                             context,
                                             formState.value.instructionSections
                                         )
+                                        navController.popBackStack()
                                     }
-                                    navController.popBackStack()
                                 } catch (e: Exception) {
-                                    // Log error or show snackbar if needed
+                                    Log.e("RecipeFormScreen", "Error saving recipe", e)
                                     isSaving = false
                                 } finally {
                                     // Ensure we reset if popBackStack isn't reached

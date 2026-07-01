@@ -17,6 +17,8 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.carousel.HorizontalMultiBrowseCarousel
 import androidx.compose.material3.carousel.rememberCarouselState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.painter.Painter
@@ -32,7 +34,8 @@ fun RecipeFormImageCarousel(
     onRemoveImage: (Uri) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val carouselState = rememberCarouselState(initialItem = 0, itemCount = { imageUris.size + 1 })
+    val currentImageUris by rememberUpdatedState(imageUris)
+    val carouselState = rememberCarouselState(initialItem = 0, itemCount = { currentImageUris.size + 1 })
 
     HorizontalMultiBrowseCarousel(
         state = carouselState,

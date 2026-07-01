@@ -37,9 +37,15 @@ class ImageStorageHelper(private val context: Context) {
                 connection.doInput = true
                 connection.connect()
                 connection.inputStream.use { BitmapFactory.decodeStream(it) }
+            } else if (scheme == "file" || scheme == null) {
+                val path = uri.path ?: uri.toString()
+                val cleanPath = if (path.startsWith("file://")) path.substring(7) else path
+                val file = File(cleanPath)
+                java.io.FileInputStream(file).use {
+                    BitmapFactory.decodeStream(it)
+                }
             } else {
-                val contentResolverUri = if (uri.isAbsolute) uri else Uri.parse("file://$uri")
-                context.contentResolver.openInputStream(contentResolverUri)?.use {
+                context.contentResolver.openInputStream(uri)?.use {
                     BitmapFactory.decodeStream(it)
                 }
             }
