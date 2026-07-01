@@ -29,8 +29,6 @@ import com.seyone22.cook.data.repository.recipeIngredient.RecipeIngredientReposi
 import com.seyone22.cook.data.repository.recipeTag.RecipeTagRepository
 import com.seyone22.cook.data.repository.tag.TagRepository
 import com.seyone22.cook.helper.ImageStorageHelper
-import com.seyone22.cook.helper.RecipeFileHandler.compressImageFile
-import com.seyone22.cook.helper.loadBitmapFromUrl
 import com.seyone22.cook.provider.KtorClientProvider.client
 import com.seyone22.cook.service.resolveAndSaveIngredient
 import io.ktor.client.request.get
@@ -250,16 +248,11 @@ class RecipeOperationsViewModel(
             }
 
             val imageHelper = ImageStorageHelper(context)
-            images?.forEach { image ->
-                val bitmap: Bitmap? = withContext(Dispatchers.IO) {
-                    if (image.toString().startsWith("http")) loadBitmapFromUrl(image.toString())
-                    else loadImage(context, image)
-                }
-
+            images?.forEach { imageUri ->
+                val bitmap = imageHelper.loadBitmap(imageUri)
                 bitmap?.let {
-                    val compressedBytes = compressImageFile(it, 60)
                     val savedPath = imageHelper.saveImageToInternalStorage(
-                        BitmapFactory.decodeByteArray(compressedBytes, 0, compressedBytes.size),
+                        it,
                         "recipe_${recipe.id}_${System.currentTimeMillis()}.jpg"
                     )
                     recipeImageRepository.insertRecipeImage(
@@ -332,35 +325,37 @@ class RecipeOperationsViewModel(
                     recipeIngredientRepository.deleteRecipeIngredient(recipeIngredient!!)
                 }
 
-                // Images operations (Add/Update/Delete)
-                val imagesToAdd =
-                    images.filter { it != null && currentImages.find { i -> i!!.id == it.id } == null }
-                val imagesToDelete =
-                    currentImages.filter { it != null && images.find { i -> i!!.id == it.id } == null }
+                // Images operations (Add/Delete) - Match by imagePath to avoid ID mismatch bugs
+                val imagesToDelete = currentImages.filter { current ->
+                    images.none { newImg -> newImg?.imagePath == current?.imagePath }
+                }
+                val imagesToAdd = images.filter { newImg ->
+                    newImg != null && currentImages.none { current -> current?.imagePath == newImg.imagePath }
+                }
 
                 imagesToDelete.forEach { image ->
-                    recipeImageRepository.deleteRecipeImage(image!!)
-                    imageHelper.deleteImageFromInternalStorage(Uri.parse(image.imagePath))
+                    image?.let {
+                        recipeImageRepository.deleteRecipeImage(it)
+                        imageHelper.deleteImageFromInternalStorage(Uri.parse(it.imagePath))
+                    }
                 }
 
                 imagesToAdd.forEach { image ->
-                    Log.d("TAG", "$image")
-
-                    // Ensure image path is not null
-                    image?.let {
-                        val imageBitmap =
-                            imageHelper.loadImageFromUri(Uri.parse(it.imagePath)) ?: return@forEach
-                        val imagePath = imageHelper.saveImageToInternalStorage(
-                            imageBitmap, "recipe_${recipe.id}_${System.currentTimeMillis()}.jpg"
-                        )
-
-                        imagePath?.let { path ->
-                            val recipeImage = RecipeImage(recipeId = recipe.id, imagePath = path)
-                            Log.d("TAG", "updateRecipe: $recipeImage")
-
-                            recipeImageRepository.insertRecipeImage(recipeImage)
-                        } ?: run {
-                            Log.e("TAG", "Failed to save image to internal storage.")
+                    image?.let { newImg ->
+                        val imageBitmap = imageHelper.loadBitmap(Uri.parse(newImg.imagePath))
+                        if (imageBitmap != null) {
+                            val savedPath = imageHelper.saveImageToInternalStorage(
+                                imageBitmap,
+                                "recipe_${recipe.id}_${System.currentTimeMillis()}.jpg"
+                            )
+                            savedPath?.let { path ->
+                                recipeImageRepository.insertRecipeImage(
+                                    RecipeImage(recipeId = recipe.id, imagePath = path)
+                                )
+                                Log.d("RecipeOperationsVM", "Successfully saved new image: $path")
+                            }
+                        } else {
+                            Log.e("RecipeOperationsVM", "Failed to load image bitmap from uri: ${newImg.imagePath}")
                         }
                     }
                 }
@@ -382,35 +377,6 @@ class RecipeOperationsViewModel(
         } catch (e: Exception) {
             e.printStackTrace()
             return false
-        }
-    }
-
-    suspend fun loadImage(context: Context, imageUri: Uri): Bitmap? {
-        return withContext(Dispatchers.IO) {
-            try {
-                when (imageUri.scheme) {
-                    "content", "file" -> {
-                        // Local file or content URI
-                        context.contentResolver.openInputStream(imageUri)?.use {
-                            BitmapFactory.decodeStream(it)
-                        }
-                    }
-
-                    "http", "https" -> {
-                        // Web URL
-                        val connection =
-                            URL(imageUri.toString()).openConnection() as HttpURLConnection
-                        connection.doInput = true
-                        connection.connect()
-                        connection.inputStream.use { BitmapFactory.decodeStream(it) }
-                    }
-
-                    else -> null
-                }
-            } catch (e: Exception) {
-                Log.e("ImageHelper", "Failed to load image: $imageUri", e)
-                null
-            }
         }
     }
 

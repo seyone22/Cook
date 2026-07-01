@@ -69,15 +69,17 @@ class IngredientOperationsViewModel(
                 // Save the images
                 val imageHelper = ImageStorageHelper(context)
                 images?.forEachIndexed { index, image ->
-                    val imageBitmap = imageHelper.loadImageFromUri(image)!!
-                    val imagePath = imageHelper.saveImageToInternalStorage(
-                        imageBitmap,
-                        "ingredient_${ingredientId}_${index}_${System.currentTimeMillis()}.jpg"
-                    )
-                    val ingredientImage = IngredientImage(
-                        ingredientId = UUID.fromString(ingredientId.toString()), imagePath = imagePath ?: "NULL"
-                    )
-                    ingredientImageRepository.insertIngredientImage(ingredientImage)
+                    val imageBitmap = imageHelper.loadBitmap(image)
+                    if (imageBitmap != null) {
+                        val imagePath = imageHelper.saveImageToInternalStorage(
+                            imageBitmap,
+                            "ingredient_${ingredientId}_${index}_${System.currentTimeMillis()}.jpg"
+                        )
+                        val ingredientImage = IngredientImage(
+                            ingredientId = UUID.fromString(ingredientId.toString()), imagePath = imagePath ?: "NULL"
+                        )
+                        ingredientImageRepository.insertIngredientImage(ingredientImage)
+                    }
                 }
             } catch (e: Exception) {
                 // Handle any errors that might occur during the database operations
@@ -141,26 +143,33 @@ class IngredientOperationsViewModel(
                         ingredientVariantRepository.deleteIngredientVariant(variant!!)
                     }
 
-                    // Determine images to add, update, and delete
-                    val imagesToAdd = newImages.filter { it != null && !currentImages.contains(it) }
-                    val imagesToUpdate =
-                        newImages.filter { it != null && currentImages.contains(it) }
-                    val imagesToDelete = currentImages.filter { !newImages.contains(it) }
-
-                    Log.d("TAG", "updateIngredient: imagesToAdd = $imagesToAdd")
-                    Log.d("TAG", "updateIngredient: imagesToUpdate = $imagesToUpdate")
-                    Log.d("TAG", "updateIngredient: imagesToDelete = $imagesToDelete")
+                    // Determine images to add and delete by comparing imagePath
+                    val imagesToDelete = currentImages.filter { current ->
+                        newImages.none { newImg -> newImg?.imagePath == current?.imagePath }
+                    }
+                    val imagesToAdd = newImages.filter { newImg ->
+                        newImg != null && currentImages.none { current -> current?.imagePath == newImg.imagePath }
+                    }
 
                     val imageHelper = ImageStorageHelper(context)
 
                     // Perform image operations
-                    imagesToAdd.forEachIndexed { index, image ->
+                    imagesToDelete.forEach { image ->
                         image?.let {
                             try {
-                                val imageBitmap =
-                                    imageHelper.loadImageFromUri(Uri.parse(image.imagePath))
-                                Log.d("TAG", "Loaded image bitmap: $imageBitmap")
+                                ingredientImageRepository.deleteIngredientImage(it)
+                                Log.d("TAG", "Deleted image: $it")
+                                imageHelper.deleteImageFromInternalStorage(Uri.parse(it.imagePath))
+                            } catch (e: Exception) {
+                                Log.e("TAG", "Error deleting image: $image", e)
+                            }
+                        }
+                    }
 
+                    imagesToAdd.forEachIndexed { index, image ->
+                        image?.let { newImg ->
+                            try {
+                                val imageBitmap = imageHelper.loadBitmap(Uri.parse(newImg.imagePath))
                                 imageBitmap?.let {
                                     val imagePath = imageHelper.saveImageToInternalStorage(
                                         it,
@@ -178,19 +187,6 @@ class IngredientOperationsViewModel(
                                 }
                             } catch (e: Exception) {
                                 Log.e("TAG", "Error adding image: ${e.message}", e)
-                            }
-                        }
-                    }
-
-                    imagesToDelete.forEach { image ->
-                        image?.let {
-                            try {
-                                ingredientImageRepository.deleteIngredientImage(it)
-                                Log.d("TAG", "Deleted image: $it")
-
-                                imageHelper.deleteImageFromInternalStorage(Uri.parse(it.imagePath))
-                            } catch (e: Exception) {
-                                Log.e("TAG", "Error deleting image: $image", e)
                             }
                         }
                     }

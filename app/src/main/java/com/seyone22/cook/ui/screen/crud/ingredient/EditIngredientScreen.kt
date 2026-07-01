@@ -62,6 +62,7 @@ import com.seyone22.cook.data.model.IngredientProductDetails
 import com.seyone22.cook.data.model.toIngredientVariant
 import com.seyone22.cook.data.model.toIngredientVariantDetails
 import com.seyone22.cook.helper.ImageStorageHelper
+import coil.compose.rememberAsyncImagePainter
 import com.seyone22.cook.ui.AppViewModelProvider
 import com.seyone22.cook.ui.navigation.NavigationDestination
 import kotlinx.coroutines.launch
@@ -181,32 +182,27 @@ fun EditIngredientScreen(
                         ) {
                             item {
                                 photos.forEach { photo ->
-                                    val bitmap =
-                                        imageHelper.loadImageFromUri(Uri.parse(photo.imagePath))
-                                    bitmap?.let {
-                                        Row(
+                                    Row(
+                                        modifier = Modifier
+                                            .padding(4.dp)
+                                            .size(100.dp)
+                                            .align(Alignment.CenterHorizontally)
+                                    ) {
+                                        IconButton(onClick = { photos = photos - photo },
                                             modifier = Modifier
-                                                .padding(4.dp)
-                                                .size(100.dp)
-                                                .align(Alignment.CenterHorizontally)
-                                        ) {
-                                            IconButton(onClick = { photos = photos - photo },
-                                                modifier = Modifier
-                                                    .align(Alignment.Top)
-                                                    .size(24.dp),
-                                                content = {
-                                                    Icon(
-                                                        imageVector = Icons.Default.Close,
-                                                        contentDescription = null
-                                                    )
-                                                })
-                                            Image(
-                                                bitmap = it.asImageBitmap(),
-                                                contentDescription = null,
-                                                modifier = Modifier.size(100.dp)
-                                            )
-
-                                        }
+                                                .align(Alignment.Top)
+                                                .size(24.dp),
+                                            content = {
+                                                Icon(
+                                                    imageVector = Icons.Default.Close,
+                                                    contentDescription = null
+                                                )
+                                            })
+                                        Image(
+                                            painter = rememberAsyncImagePainter(photo.imagePath),
+                                            contentDescription = null,
+                                            modifier = Modifier.size(100.dp)
+                                        )
                                     }
                                 }
                             }

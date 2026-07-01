@@ -1,17 +1,10 @@
 package com.seyone22.cook.ui.screen.crud.recipe.composables
 
 import android.net.Uri
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.PickVisualMediaRequest
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
@@ -20,7 +13,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.TextButton
+import androidx.compose.material3.Text
 import androidx.compose.material3.carousel.HorizontalMultiBrowseCarousel
 import androidx.compose.material3.carousel.rememberCarouselState
 import androidx.compose.runtime.Composable
@@ -35,21 +28,15 @@ import coil.compose.rememberAsyncImagePainter
 @Composable
 fun RecipeFormImageCarousel(
     imageUris: List<Uri>,
-    onAddImage: (Uri) -> Unit,
+    onAddImageClick: () -> Unit,
     onRemoveImage: (Uri) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val imagePickerLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.PickMultipleVisualMedia()
-    ) { uris ->
-        uris.forEach { onAddImage(it) }
-    }
-
     val carouselState = rememberCarouselState(initialItem = 0, itemCount = { imageUris.size + 1 })
 
     HorizontalMultiBrowseCarousel(
         state = carouselState,
-        preferredItemWidth = 600.dp, // This might need adjustment based on design
+        preferredItemWidth = 600.dp,
         itemSpacing = 16.dp,
         modifier = modifier
     ) { page ->
@@ -93,25 +80,22 @@ fun RecipeFormImageCarousel(
                     .fillMaxWidth()
                     .height(200.dp)
                     .maskClip(MaterialTheme.shapes.extraLarge)
-                    .clickable(
-                        enabled = true, onClick = {
-                            imagePickerLauncher.launch(
-                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                            )
-                        })
+                    .clickable(enabled = true, onClick = onAddImageClick)
                     .background(MaterialTheme.colorScheme.surfaceVariant),
                 contentAlignment = Alignment.Center
             ) {
-                TextButton(
-                    onClick = {
-                        imagePickerLauncher.launch(
-                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                        )
-                    }) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Icon(
-                        imageVector = Icons.Filled.Add,
-                        contentDescription = null,
-                        Modifier.size(32.dp)
+                        imageVector = Icons.Default.Add,
+                        contentDescription = "Add Photo",
+                        modifier = Modifier.size(36.dp),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = "Add Photo",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }

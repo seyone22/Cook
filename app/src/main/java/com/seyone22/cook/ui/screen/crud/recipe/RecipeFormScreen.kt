@@ -353,7 +353,7 @@ fun RecipeFormScreen(
                 Column(modifier = Modifier.padding(12.dp, 0.dp)) {
                     RecipeFormImageCarousel(
                         imageUris = formState.value.photos,
-                        onAddImage = {
+                        onAddImageClick = {
                             imagePickerLauncher.launch(
                                 PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                             )
