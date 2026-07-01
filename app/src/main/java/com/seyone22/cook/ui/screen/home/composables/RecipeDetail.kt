@@ -41,6 +41,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.ClipboardManager
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontStyle
@@ -168,7 +169,10 @@ fun RecipeStat(
 
 @Composable
 fun InstructionList(
-    list: List<Instruction?>, sections: List<InstructionSection?>, modifier: Modifier = Modifier
+    list: List<Instruction?>,
+    sections: List<InstructionSection?>,
+    modifier: Modifier = Modifier,
+    onTimerClick: (Long) -> Unit = {}
 ) {
     val clipboardManager: ClipboardManager = LocalClipboardManager.current
 
@@ -230,21 +234,53 @@ fun InstructionList(
 
                                 Spacer(modifier = Modifier.width(12.dp))
 
-                                // Instruction description
-                                Text(
-                                    text = instruction?.description ?: "",
-                                    style = MaterialTheme.typography.bodyLarge,
+                                // Instruction description with clickable inline timers
+                                val descriptionText = instruction?.description ?: ""
+                                val timers = remember(descriptionText) {
+                                    com.seyone22.cook.helper.TimerParser.parseTimers(descriptionText)
+                                }
+
+                                val annotatedText = buildAnnotatedString {
+                                    var lastIndex = 0
+                                    timers.forEach { match ->
+                                        append(descriptionText.substring(lastIndex, match.range.first))
+                                        pushStringAnnotation(tag = "TIMER", annotation = match.durationSeconds.toString())
+                                        withStyle(
+                                            SpanStyle(
+                                                color = MaterialTheme.colorScheme.primary,
+                                                textDecoration = TextDecoration.Underline,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                        ) {
+                                            append(match.text)
+                                        }
+                                        pop()
+                                        lastIndex = match.range.last + 1
+                                    }
+                                    append(descriptionText.substring(lastIndex))
+                                }
+
+                                ClickableText(
+                                    text = annotatedText,
+                                    style = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
                                     modifier = Modifier
                                         .weight(1f)
                                         .combinedClickable(
                                             interactionSource = remember { MutableInteractionSource() },
-                                            indication = null, // remove ripple on long click
-                                            onClick = { /* optional single-click behavior */ },
+                                            indication = null,
+                                            onClick = { /* no-op single click, handled by ClickableText */ },
                                             onLongClick = {
-                                                clipboardManager.setText(
-                                                    AnnotatedString(instruction?.description ?: "")
-                                                )
-                                            })
+                                                clipboardManager.setText(AnnotatedString(descriptionText))
+                                            }
+                                        ),
+                                    onClick = { offset ->
+                                        annotatedText.getStringAnnotations("TIMER", offset, offset).firstOrNull()?.let {
+                                            val seconds = it.item.toLongOrNull() ?: 0L
+                                            if (seconds > 0) {
+                                                onTimerClick(seconds)
+                                            }
+                                        }
+                                    }
                                 )
                             }
                         }

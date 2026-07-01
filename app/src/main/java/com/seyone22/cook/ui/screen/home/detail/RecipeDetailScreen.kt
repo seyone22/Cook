@@ -35,6 +35,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -86,6 +87,8 @@ fun RecipeDetailScreen(
 
     // Dialog State
     var activeDialogAction by remember { mutableStateOf<DialogAction?>(null) }
+    var showTimerDialog by remember { mutableStateOf(false) }
+    var selectedTimerDuration by remember { mutableLongStateOf(0L) }
 
     activeDialogAction?.let { action ->
         GenericDialog(dialogAction = action, onDismiss = { activeDialogAction = null })
@@ -288,15 +291,44 @@ fun RecipeDetailScreen(
                                 modifier = Modifier.padding(horizontal = 16.dp),
                                 ingredientPrices = uiState.ingredientPrices
                             )
-                            1 -> InstructionList(
-                                list = uiState.instructions,
-                                sections = uiState.instructionSections,
-                                modifier = Modifier.padding(horizontal = 16.dp)
-                            )
+                             1 -> InstructionList(
+                                 list = uiState.instructions,
+                                 sections = uiState.instructionSections,
+                                 modifier = Modifier.padding(horizontal = 16.dp),
+                                 onTimerClick = { seconds ->
+                                     selectedTimerDuration = seconds
+                                     showTimerDialog = true
+                                 }
+                             )
                         }
                     }
                 }
             }
         }
+    }
+
+    if (showTimerDialog) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { showTimerDialog = false },
+            confirmButton = {
+                androidx.compose.material3.Button(onClick = {
+                    com.seyone22.cook.service.TimerService.start(context, selectedTimerDuration)
+                    showTimerDialog = false
+                }) { androidx.compose.material3.Text("Start") }
+            },
+            dismissButton = { androidx.compose.material3.TextButton(onClick = { showTimerDialog = false }) { androidx.compose.material3.Text("Cancel") } },
+            title = { androidx.compose.material3.Text("Start Timer?") },
+            text = {
+                val hours = selectedTimerDuration / 3600
+                val minutes = (selectedTimerDuration % 3600) / 60
+                val seconds = selectedTimerDuration % 60
+                val timeString = buildString {
+                    if (hours > 0) append("$hours hr${if (hours > 1) "s" else ""} ")
+                    if (minutes > 0) append("$minutes min${if (minutes > 1) "s" else ""} ")
+                    if (seconds > 0) append("$seconds sec${if (seconds > 1) "s" else ""}")
+                }.trim()
+                androidx.compose.material3.Text("$timeString will be added to your timers.")
+            }
+        )
     }
 }

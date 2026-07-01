@@ -85,11 +85,6 @@ fun CookingScreen(
         try { UUID.fromString(backStackEntry) } catch (e: Exception) { null }
     }
 
-    // REGEX for finding times
-    val timeRegex = remember {
-        Regex("(\\d+)\\s*(min(?:ute)?s?|h(?:ou)?rs?)", RegexOption.IGNORE_CASE)
-    }
-
     // 1. DATA LOADING & WAKE LOCK
     LaunchedEffect(recipeId) {
         recipeId?.let {
@@ -226,13 +221,17 @@ fun CookingScreen(
 // Apply conversion before creating the AnnotatedString
                         val instruction = viewModel.convertText(rawInstruction, isMetric, scaleFactor)
 
+                        val timers = remember(instruction) {
+                            com.seyone22.cook.helper.TimerParser.parseTimers(instruction)
+                        }
+
                         val annotatedText = buildAnnotatedString {
                             var lastIndex = 0
-                            timeRegex.findAll(instruction).forEach { match ->
+                            timers.forEach { match ->
                                 append(instruction.substring(lastIndex, match.range.first))
-                                pushStringAnnotation(tag = "TIMER", annotation = match.value)
+                                pushStringAnnotation(tag = "TIMER", annotation = match.durationSeconds.toString())
                                 withStyle(SpanStyle(color = MaterialTheme.colorScheme.primary, textDecoration = TextDecoration.Underline, fontWeight = FontWeight.Bold)) {
-                                    append(match.value)
+                                    append(match.text)
                                 }
                                 pop()
                                 lastIndex = match.range.last + 1
@@ -254,9 +253,9 @@ fun CookingScreen(
                                 ),
                                 onClick = { offset ->
                                     annotatedText.getStringAnnotations("TIMER", offset, offset).firstOrNull()?.let {
-                                        val match = timeRegex.find(it.item)
-                                        match?.let { m ->
-                                            selectedTimerDuration = parseToSeconds(m.groupValues[1], m.groupValues[2])
+                                        val seconds = it.item.toLongOrNull() ?: 0L
+                                        if (seconds > 0) {
+                                            selectedTimerDuration = seconds
                                             showTimerDialog = true
                                         }
                                     }
@@ -280,7 +279,17 @@ fun CookingScreen(
             },
             dismissButton = { TextButton(onClick = { showTimerDialog = false }) { Text("Cancel") } },
             title = { Text("Start Timer?") },
-            text = { Text("${selectedTimerDuration / 60} minutes will be added to your timers.") }
+            text = {
+                val hours = selectedTimerDuration / 3600
+                val minutes = (selectedTimerDuration % 3600) / 60
+                val seconds = selectedTimerDuration % 60
+                val timeString = buildString {
+                    if (hours > 0) append("$hours hr${if (hours > 1) "s" else ""} ")
+                    if (minutes > 0) append("$minutes min${if (minutes > 1) "s" else ""} ")
+                    if (seconds > 0) append("$seconds sec${if (seconds > 1) "s" else ""}")
+                }.trim()
+                Text("$timeString will be added to your timers.")
+            }
         )
     }
 
@@ -479,9 +488,4 @@ fun UnitTabContent(
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
     }
-}
-
-private fun parseToSeconds(value: String, unit: String): Long {
-    val amount = value.toLong()
-    return if (unit.lowercase().startsWith("h")) amount * 3600 else amount * 60
-}
+}
