@@ -41,7 +41,7 @@ suspend fun matchCanonicalIngredient(
         Log.d("matchCanonicalIngredient", "Input parsed ingredient: $parsed")
 
         val response =
-            client.get("https://ingredient-database-api.vercel.app/api/ingredients/vector") {
+            client.get("https://food.seyone.dev/api/ingredients/vector") {
                 parameter("query", parsed.ingredient)
                 parameter("includeProducts", true)
                 parameter("limit", 1)
@@ -180,7 +180,7 @@ suspend fun resolveAndSaveIngredient(
     // --- 1. Network Match (Attempt to find the "Tag") ---
     val matchResult = try {
         if (parsed.ingredient.isBlank()) null else {
-            val response = client.get("https://ingredient-database-api.vercel.app/api/ingredients/vector") {
+            val response = client.get("https://food.seyone.dev/api/ingredients/vector") {
                 parameter("query", parsed.ingredient)
                 parameter("includeProducts", true)
                 parameter("limit", 1)
@@ -256,7 +256,7 @@ suspend fun resolveAndSaveIngredient(
 suspend fun getIngredient(id: String, client: HttpClient): Ingredient? {
     return withContext(Dispatchers.IO) {
         try {
-            val res = client.get("https://ingredient-database-api.vercel.app/api/ingredients/$id") {
+            val res = client.get("https://food.seyone.dev/api/ingredients/$id") {
                 accept(ContentType.Application.Json)
             }
             val text = res.bodyAsText()
@@ -289,7 +289,7 @@ suspend fun getIngredientPrices(
 ): List<IngredientPrice> = withContext(Dispatchers.IO) {
     try {
         val res =
-            client.get("https://ingredient-database-api.vercel.app/api/ingredients/$id/price") {
+            client.get("https://food.seyone.dev/api/ingredients/$id/price") {
                 parameter("country", country)
                 accept(ContentType.Application.Json)
             }
@@ -315,7 +315,7 @@ suspend fun getProducts(
     if (productIds.isEmpty()) return@withContext emptyList<JsonObject>()
 
     try {
-        val res = client.post("https://ingredient-database-api.vercel.app/api/products") {
+        val res = client.post("https://food.seyone.dev/api/products") {
             contentType(ContentType.Application.Json)
             accept(ContentType.Application.Json)
             setBody(mapOf("ids" to productIds))
@@ -344,7 +344,7 @@ suspend fun updateIngredient(
         Log.d("updateIngredient", "Updating ingredient: $foodDbId")
 
         // --- 1️⃣ Fetch canonical ingredient data ---
-        val ingredientRes = client.get("https://ingredient-database-api.vercel.app/api/ingredients/$foodDbId?=") {
+        val ingredientRes = client.get("https://food.seyone.dev/api/ingredients/$foodDbId?=") {
             accept(ContentType.Application.Json)
             parameter("includeProducts", true)
         }

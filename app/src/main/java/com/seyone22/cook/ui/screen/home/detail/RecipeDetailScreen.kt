@@ -283,6 +283,7 @@ fun RecipeDetailScreen(
                             0 -> IngredientsList(
                                 list = uiState.ingredients,
                                 measures = uiState.measures,
+                                conversions = uiState.conversions,
                                 ingredients = uiState.baseIngredients,
                                 scaleFactor = uiState.scaleFactor,
                                 serves = uiState.recipe!!.servingSize,

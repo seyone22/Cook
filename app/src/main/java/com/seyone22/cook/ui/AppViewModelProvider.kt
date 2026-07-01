@@ -72,6 +72,7 @@ object AppViewModelProvider {
                 measureRepository = cookApplication().container.measureRepository,
                 ingredientRepository = cookApplication().container.ingredientRepository,
                 ingredientVariantRepository = cookApplication().container.ingredientVariantRepository,
+                measureConversionRepository = cookApplication().container.measureConversionRepository,
             )
         }
         initializer {
@@ -122,6 +123,7 @@ object AppViewModelProvider {
                 cookApplication().container.recipeIngredientRepository,
                 cookApplication().container.ingredientRepository,
                 cookApplication().container.measureRepository,
+                cookApplication().container.measureConversionRepository,
                 cookApplication().container.shoppingListRepository,
                 cookApplication().container.ingredientVariantRepository
             )

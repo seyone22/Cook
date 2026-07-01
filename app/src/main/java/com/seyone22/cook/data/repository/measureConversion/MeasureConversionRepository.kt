@@ -8,7 +8,7 @@ interface MeasureConversionRepository {
     suspend fun deleteMeasureConversion(measureConversion: MeasureConversion)
     suspend fun updateMeasureConversion(measureConversion: MeasureConversion)
 
-    suspend fun getAllMeasureConversions(): Flow<List<MeasureConversion?>>
+    fun getAllMeasureConversions(): Flow<List<MeasureConversion?>>
     suspend fun getMeasureConversionById(id: Long): MeasureConversion?
     suspend fun getRateFor(from: Long, to: Long): Double?
 }

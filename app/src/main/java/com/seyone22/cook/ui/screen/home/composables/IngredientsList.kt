@@ -47,12 +47,14 @@ fun IngredientsList(
     navController: NavController,
     list: List<RecipeIngredient>,
     measures: List<Measure>,
+    conversions: List<com.seyone22.cook.data.model.MeasureConversion>,
     ingredients: List<Ingredient>,
     variants: List<IngredientProduct?>,
     scaleFactor: Double,
     serves: Int,
     modifier: Modifier = Modifier,
     ingredientPrices: Map<String, Double>, // <--- ADD THIS
+    toMetric: Boolean = true
 ) {
     var qtySelected by remember { mutableStateOf(true) }
 
@@ -91,7 +93,16 @@ fun IngredientsList(
                     }
 
                     val safeServes = if (serves == 0) 1 else serves
-                    val quantity = (recipeIngredient.quantity / safeServes) * scaleFactor
+                    val rawQuantity = recipeIngredient.quantity / safeServes
+                    val formattedQtyStr = com.seyone22.cook.helper.MeasurementConverter.formatScaledQuantityOnly(
+                        ingredientName = recipeIngredient.name,
+                        quantity = rawQuantity,
+                        unit = recipeIngredient.unit,
+                        scale = scaleFactor,
+                        toMetric = toMetric,
+                        measures = measures,
+                        conversions = conversions
+                    )
 
                     // Read directly from the passed map
                     val price = ingredientPrices[recipeIngredient.foodDbId] ?: 0.0
@@ -175,11 +186,7 @@ fun IngredientsList(
                                     .wrapContentWidth()
                                     .align(Alignment.CenterVertically),
                                 text = if (qtySelected) {
-                                    "${
-                                        String.format(
-                                            "%.2f", quantity
-                                        )
-                                    }${recipeIngredient.unit}"
+                                    formattedQtyStr
                                 } else {
                                     "Rs.${String.format("%.2f", price)}"
                                 },

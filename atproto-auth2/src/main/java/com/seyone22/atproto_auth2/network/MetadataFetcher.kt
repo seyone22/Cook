@@ -4,6 +4,7 @@ import android.util.Log
 import com.seyone22.atproto_auth2.data.oauth.ClientMetadata
 import com.seyone22.atproto_auth2.data.oauth.OAuthProtectedResource
 import com.seyone22.atproto_auth2.data.oauth.OAuthServerMetadata
+import io.ktor.client.HttpClient
 import io.ktor.client.call.body
 import io.ktor.client.request.get
 import io.ktor.client.statement.HttpResponse
@@ -26,9 +27,9 @@ object MetadataFetcher {
      * @return A [ClientMetadata] object containing the fetched metadata.
      * @throws Exception if the request fails or the response is not successful.
      */
-    suspend fun fetchClientMetadata(metadataUrl: String): ClientMetadata {
+    suspend fun fetchClientMetadata(metadataUrl: String, client: HttpClient = KtorClient.client): ClientMetadata {
         try {
-            val response: HttpResponse = KtorClient.client.get(metadataUrl)
+            val response: HttpResponse = client.get(metadataUrl)
             if (response.status == HttpStatusCode.OK) {
                 val jsonResponse = response.bodyAsText()
                 return Json.decodeFromString(jsonResponse)
@@ -49,10 +50,10 @@ object MetadataFetcher {
      * @param serviceEndpoint The base URL of the PDS where metadata is stored.
      * @return An [OAuthProtectedResource] object containing the metadata, or `null` if an error occurs.
      */
-    suspend fun fetchPDSMetadata(serviceEndpoint: String): OAuthProtectedResource? {
+    suspend fun fetchPDSMetadata(serviceEndpoint: String, client: HttpClient = KtorClient.client): OAuthProtectedResource? {
         return try {
             val url = "$serviceEndpoint/.well-known/oauth-protected-resource"
-            val response: OAuthProtectedResource = KtorClient.client.get(url).body()
+            val response: OAuthProtectedResource = client.get(url).body()
             response // Successfully retrieved metadata
         } catch (e: Exception) {
             null // Return null in case of an error to allow graceful handling
@@ -68,12 +69,10 @@ object MetadataFetcher {
      * @param serverUrl The base URL of the OAuth authorization server.
      * @return An [OAuthServerMetadata] object containing the metadata, or `null` if an error occurs.
      */
-    suspend fun fetchOAuthServerMetadata(serverUrl: String): OAuthServerMetadata? {
-        Log.d("TAG", "fetchOAuthServerMetadata: $serverUrl")
-
+    suspend fun fetchOAuthServerMetadata(serverUrl: String, client: HttpClient = KtorClient.client): OAuthServerMetadata? {
         return try {
             val url = "$serverUrl/.well-known/oauth-authorization-server"
-            val response: OAuthServerMetadata = KtorClient.client.get(url).body()
+            val response: OAuthServerMetadata = client.get(url).body()
             response // Successfully retrieved metadata
         } catch (e: Exception) {
             null // Return null if fetching fails

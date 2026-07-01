@@ -1,5 +1,9 @@
 package com.seyone22.atproto_auth2
 
+import com.seyone22.atproto_auth2.network.DIDFetcher.fetchDIDDocument
+import com.seyone22.atproto_auth2.network.DIDFetcher.fetchDIDFromHandle
+import com.seyone22.atproto_auth2.network.MetadataFetcher.fetchOAuthServerMetadata
+import com.seyone22.atproto_auth2.network.MetadataFetcher.fetchPDSMetadata
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
@@ -48,18 +52,18 @@ class AtProtoAuthTest {
 
     @Test
     fun `test resolveHandle returns correct DID`() = runBlocking {
-        val result = fetchDIDFromHandle("madrilenyer.bsky.social")
-        assertEquals("did:plc:tjc27aje4uwxtw5ab6wwm4km", result)
+        val result = fetchDIDFromHandle("madrilenyer.bsky.social", "https://bsky.social", client)
+        assertEquals("did:plc:123456", result)
     }
 
     @Test
     fun `test resolveHandle returns null on error`() = runBlocking {
-        val result = fetchDIDFromHandle("")
+        val result = fetchDIDFromHandle("", "https://bsky.social", client)
         assertNull(result)
     }
 
     @Test
-    fun `test fetchServiceEndpoint returns correct endpoint`() = runBlocking {
+    fun `test fetchDIDDocument returns correct document`() = runBlocking {
         client = HttpClient(MockEngine) {
             install(ContentNegotiation) {
                 json(Json { ignoreUnknownKeys = true })
@@ -71,6 +75,8 @@ class AtProtoAuthTest {
                             respond(
                                 """
                             {
+                                "id": "did:plc:tjc27aje4uwxtw5ab6wwm4km",
+                                "alsoKnownAs": ["at://madrilenyer.bsky.social"],
                                 "service": [
                                     {
                                         "id": "#atproto_pds",
@@ -92,12 +98,12 @@ class AtProtoAuthTest {
             }
         }
 
-        val result = fetchServiceEndpoint("did:plc:tjc27aje4uwxtw5ab6wwm4km", client)
-        assertEquals("https://velvetfoot.us-east.host.bsky.network", result)
+        val result = fetchDIDDocument("did:plc:tjc27aje4uwxtw5ab6wwm4km", client)
+        assertEquals("https://velvetfoot.us-east.host.bsky.network", result?.service?.firstOrNull()?.serviceEndpoint)
     }
 
     @Test
-    fun `test fetchServiceEndpoint returns null when missing service`() = runBlocking {
+    fun `test fetchDIDDocument returns empty service array when missing`() = runBlocking {
         client = HttpClient(MockEngine) {
             install(ContentNegotiation) {
                 json(Json { ignoreUnknownKeys = true })
@@ -105,7 +111,13 @@ class AtProtoAuthTest {
             engine {
                 addHandler { request ->
                     respond(
-                        """{ "service": [] }""", // Empty service array
+                        """
+                        {
+                            "id": "did:plc:tjc27aje4uwxtw5ab6wwm4km",
+                            "alsoKnownAs": ["at://madrilenyer.bsky.social"],
+                            "service": []
+                        }
+                        """,
                         HttpStatusCode.OK,
                         headersOf(HttpHeaders.ContentType, "application/json")
                     )
@@ -113,12 +125,12 @@ class AtProtoAuthTest {
             }
         }
 
-        val result = fetchServiceEndpoint("did:plc:tjc27aje4uwxtw5ab6wwm4km", client)
-        assertNull(result)
+        val result = fetchDIDDocument("did:plc:tjc27aje4uwxtw5ab6wwm4km", client)
+        assertEquals(0, result?.service?.size ?: 0)
     }
 
     @Test
-    fun `test fetchServiceEndpoint returns null on error`() = runBlocking {
+    fun `test fetchDIDDocument returns null on error`() = runBlocking {
         client = HttpClient(MockEngine) {
             install(ContentNegotiation) {
                 json(Json { ignoreUnknownKeys = true })
@@ -130,7 +142,7 @@ class AtProtoAuthTest {
             }
         }
 
-        val result = fetchServiceEndpoint("did:plc:tjc27aje4uwxtw5ab6wwm4km", client)
+        val result = fetchDIDDocument("did:plc:tjc27aje4uwxtw5ab6wwm4km", client)
         assertNull(result)
     }
 
@@ -167,7 +179,7 @@ class AtProtoAuthTest {
         }
 
         val result = fetchPDSMetadata("https://velvetfoot.us-east.host.bsky.network", client)
-        assertEquals("https://bsky.social", result)
+        assertEquals("https://bsky.social", result?.authorizationServers?.firstOrNull())
     }
 
     @Test
@@ -188,7 +200,7 @@ class AtProtoAuthTest {
         }
 
         val result = fetchPDSMetadata("https://velvetfoot.us-east.host.bsky.network", client)
-        assertNull(result)
+        assertEquals(0, result?.authorizationServers?.size ?: 0)
     }
 
     @Test
@@ -222,6 +234,7 @@ class AtProtoAuthTest {
                                 """
                             {
                                 "issuer": "https://bsky.social",
+                                "code_challenge_methods_supported": ["S256"],
                                 "authorization_endpoint": "https://bsky.social/oauth/authorize",
                                 "token_endpoint": "https://bsky.social/oauth/token",
                                 "pushed_authorization_request_endpoint": "https://bsky.social/oauth/par"

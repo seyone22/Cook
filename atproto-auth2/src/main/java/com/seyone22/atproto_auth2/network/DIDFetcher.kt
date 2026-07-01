@@ -2,6 +2,7 @@ package com.seyone22.atproto_auth2.network
 
 import com.seyone22.atproto_auth2.data.did.DIDDocument
 import com.seyone22.atproto_auth2.data.did.ResolveHandleResponse
+import io.ktor.client.HttpClient
 import io.ktor.client.call.body
 import io.ktor.client.request.get
 import io.ktor.client.request.parameter
@@ -25,10 +26,10 @@ object DIDFetcher {
      * @param serviceEndpoint The base URL of the identity resolution service.
      * @return A DID as a [String], or `null` if resolution fails.
      */
-    suspend fun fetchDIDFromHandle(handle: String, serviceEndpoint: String): String? {
+    suspend fun fetchDIDFromHandle(handle: String, serviceEndpoint: String, client: HttpClient = KtorClient.client): String? {
         return try {
             val response: ResolveHandleResponse =
-                KtorClient.client.get("$serviceEndpoint/xrpc/com.atproto.identity.resolveHandle") {
+                client.get("$serviceEndpoint/xrpc/com.atproto.identity.resolveHandle") {
                     parameter("handle", handle)
                 }.body()
             response.did // Return the resolved DID
@@ -47,10 +48,10 @@ object DIDFetcher {
      * @param did The Decentralized Identifier (e.g., "did:plc:abcd1234xyz").
      * @return A [DIDDocument] object containing the DID's metadata, or `null` if fetching fails.
      */
-    suspend fun fetchDIDDocument(did: String): DIDDocument? {
+    suspend fun fetchDIDDocument(did: String, client: HttpClient = KtorClient.client): DIDDocument? {
         val url = "https://plc.directory/$did"
         return try {
-            val response: DIDDocument = KtorClient.client.get(url).body()
+            val response: DIDDocument = client.get(url).body()
             response // Return the successfully fetched DID document
         } catch (e: Exception) {
             println("Error fetching DID document: ${e.message}")

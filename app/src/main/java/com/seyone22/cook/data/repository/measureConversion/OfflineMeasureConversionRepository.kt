@@ -20,6 +20,6 @@ class OfflineMeasureConversionRepository(private val measureConversionDao: Measu
     override suspend fun getRateFor(from: Long, to: Long): Double? =
         measureConversionDao.getRateFor(from, to)
 
-    override suspend fun getAllMeasureConversions(): Flow<List<MeasureConversion?>> =
+    override fun getAllMeasureConversions(): Flow<List<MeasureConversion?>> =
         measureConversionDao.getAll()
 }

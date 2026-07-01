@@ -38,6 +38,7 @@ data class RecipeDetailUiState(
     val instructions: List<Instruction> = emptyList(),
     val instructionSections: List<InstructionSection> = emptyList(),
     val measures: List<Measure> = emptyList(),
+    val conversions: List<com.seyone22.cook.data.model.MeasureConversion> = emptyList(),
     val shoppingLists: List<ShoppingList> = emptyList(),
     val scaleFactor: Double = 1.0,
     val totalCost: Double = 0.0,
@@ -54,6 +55,7 @@ class RecipeDetailViewModel(
     private val recipeIngredientRepository: RecipeIngredientRepository,
     private val ingredientRepository: IngredientRepository,
     private val measureRepository: MeasureRepository,
+    private val measureConversionRepository: com.seyone22.cook.data.repository.measureConversion.MeasureConversionRepository,
     private val shoppingListRepository: ShoppingListRepository,
     private val ingredientVariantRepository: IngredientVariantRepository
 ) : ViewModel() {
@@ -74,6 +76,7 @@ class RecipeDetailViewModel(
     // Helper data class to group second batch of flows
     private data class AuxData(
         val measures: List<Measure>,
+        val conversions: List<com.seyone22.cook.data.model.MeasureConversion>,
         val shoppingLists: List<ShoppingList>,
         val scale: Double
     )
@@ -96,10 +99,16 @@ class RecipeDetailViewModel(
     // 2. Combine auxiliary data
     private val auxDataFlow = combine(
         measureRepository.getAllMeasures(),
+        measureConversionRepository.getAllMeasureConversions(),
         shoppingListRepository.getAllShoppingLists(),
         _scaleFactor
-    ) { measures, shoppingLists, scale ->
-        AuxData(measures.filterNotNull(), shoppingLists.filterNotNull(), scale)
+    ) { measures, conversions, shoppingLists, scale ->
+        AuxData(
+            measures.filterNotNull(),
+            conversions.filterNotNull(),
+            shoppingLists.filterNotNull(),
+            scale
+        )
     }
 
     // 3. Merge everything into UiState
@@ -139,6 +148,7 @@ class RecipeDetailViewModel(
             instructions = rData.instructions,
             instructionSections = sections,
             measures = aData.measures,
+            conversions = aData.conversions,
             shoppingLists = aData.shoppingLists,
             scaleFactor = aData.scale,
             totalCost = cost * aData.scale,
