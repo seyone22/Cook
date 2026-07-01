@@ -8,20 +8,18 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.FloatingToolbarDefaults
-import androidx.compose.material3.FloatingToolbarExitDirection
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MediumTopAppBar
@@ -31,6 +29,14 @@ import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRowDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.AssistChip
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.Arrangement
+import android.net.Uri
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -52,7 +58,7 @@ import com.seyone22.cook.R
 import com.seyone22.cook.data.DialogAction
 import com.seyone22.cook.helper.RecipeFileHandler
 import com.seyone22.cook.ui.AppViewModelProvider
-import com.seyone22.cook.ui.common.CookToolbar
+
 import com.seyone22.cook.ui.common.dialog.GenericDialog
 import com.seyone22.cook.ui.common.dialog.action.AddAllToShoppingListDialogAction
 import com.seyone22.cook.ui.common.dialog.action.DeleteDialogAction
@@ -95,41 +101,19 @@ fun RecipeDetailScreen(
     }
 
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
-    val floatingToolbarScrollBehavior = FloatingToolbarDefaults.exitAlwaysScrollBehavior(exitDirection = FloatingToolbarExitDirection.End)
     val tabs = listOf("Ingredients", "Instructions")
 
     Scaffold(
         modifier = Modifier
-            .nestedScroll(scrollBehavior.nestedScrollConnection)
-            .nestedScroll(floatingToolbarScrollBehavior),
+            .nestedScroll(scrollBehavior.nestedScrollConnection),
         floatingActionButton = {
             if (uiState.recipe != null) {
-                CookToolbar(
-                    recipeLink = uiState.recipe!!.reference,
-                    scrollBehavior = floatingToolbarScrollBehavior,
-                    context = context,
-                    onMadeItClicked = {
-                        viewModel.incrementMakeCounter()
-                        Toast.makeText(context, "You made it another time!", Toast.LENGTH_SHORT).show()
-                    },
-                    onScaleRecipeClicked = {
-                        activeDialogAction = ScaleRecipeDialogAction(
-                            initialEntry = uiState.scaleFactor,
-                            itemName = "Scale Factor",
-                            onAdd = { newFactor -> viewModel.updateScaleFactor(newFactor) }
-                        )
-                    },
-                    onCookingModeClicked = {
-                        // Pass the ID and the current scale factor
+                ExtendedFloatingActionButton(
+                    onClick = {
                         navController.navigate("Cooking/${uiState.recipe!!.id}?scale=${uiState.scaleFactor}")
                     },
-                    onAddToShoppingListClicked = {
-                        activeDialogAction = AddAllToShoppingListDialogAction(
-                            shoppingLists = uiState.shoppingLists,
-                            itemName = "Shopping List",
-                            onAdd = { listId -> viewModel.addAllToShoppingList(listId.toLong()) }
-                        )
-                    }
+                    icon = { Icon(Icons.Default.PlayArrow, contentDescription = null) },
+                    text = { Text("Start Cooking") }
                 )
             }
         },
@@ -244,6 +228,90 @@ fun RecipeDetailScreen(
                         scaleFactor = uiState.scaleFactor,
                         modifier = Modifier.padding(horizontal = 16.dp)
                     )
+                }
+
+                item {
+                    val recipe = uiState.recipe!!
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState())
+                            .padding(horizontal = 16.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        // 1. Made It
+                        AssistChip(
+                            onClick = {
+                                viewModel.incrementMakeCounter()
+                                Toast.makeText(context, "You made it another time!", Toast.LENGTH_SHORT).show()
+                            },
+                            label = { Text("Made It (${recipe.timesMade})") },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Default.ThumbUp,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        )
+
+                        // 2. Scale
+                        AssistChip(
+                            onClick = {
+                                activeDialogAction = ScaleRecipeDialogAction(
+                                    initialEntry = uiState.scaleFactor,
+                                    itemName = "Scale Factor",
+                                    onAdd = { newFactor -> viewModel.updateScaleFactor(newFactor) }
+                                )
+                            },
+                            label = { Text("Scale (${uiState.scaleFactor}x)") },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Default.Scale,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        )
+
+                        // 3. Add to Shopping List
+                        AssistChip(
+                            onClick = {
+                                activeDialogAction = AddAllToShoppingListDialogAction(
+                                    shoppingLists = uiState.shoppingLists,
+                                    itemName = "Shopping List",
+                                    onAdd = { listId -> viewModel.addAllToShoppingList(listId.toLong()) }
+                                )
+                            },
+                            label = { Text("Add to List") },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Default.AddShoppingCart,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        )
+
+                        // 4. Source Link (if present)
+                        if (!recipe.reference.isNullOrBlank()) {
+                            AssistChip(
+                                onClick = {
+                                    val urlIntent = Intent(Intent.ACTION_VIEW, Uri.parse(recipe.reference))
+                                    context.startActivity(urlIntent)
+                                },
+                                label = { Text("Source") },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Default.Link,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            )
+                        }
+                    }
                 }
 
                 item {
