@@ -26,26 +26,7 @@ android {
             useSupportLibrary = true
         }
 
-        // --- MERGED: Gemini API Key Logic ---
-        // This safely reads the key or defaults to an empty string if missing
-        val geminiApiKey: String = try {
-            val propertiesFile = project.rootProject.file("local.properties")
-            var key = ""
-            if (propertiesFile.exists()) {
-                key = propertiesFile.inputStream().use { stream ->
-                    Properties().apply { load(stream) }.getProperty("GEMINI_API_KEY")
-                } ?: ""
-            }
-            if (key.isEmpty()) {
-                key = System.getenv("GEMINI_API_KEY") ?: ""
-            }
-            key
-        } catch (e: Exception) {
-            System.getenv("GEMINI_API_KEY") ?: ""
-        }
 
-        // Exposes BuildConfig.GEMINI_API_KEY to your Kotlin code
-        buildConfigField("String", "GEMINI_API_KEY", "\"$geminiApiKey\"")
     }
 
     buildTypes {

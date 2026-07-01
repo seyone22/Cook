@@ -57,8 +57,7 @@ interface AppContainer {
 class AppDataContainer(private val context: Context, private val scope: CoroutineScope) :
     AppContainer {
     override val geminiService: GeminiService by lazy {
-        // BuildConfig is generated from the setup in build.gradle.kts
-        GeminiService(apiKey = com.seyone22.cook.BuildConfig.GEMINI_API_KEY)
+        GeminiService()
     }
 
     override val ingredientRepository: IngredientRepository by lazy {
