@@ -34,6 +34,18 @@ import com.seyone22.cook.ui.common.CookNavBar
 import com.seyone22.cook.ui.navigation.CookNavHost
 import com.seyone22.cook.ui.screen.crud.recipe.ImportRecipeDestination
 import com.seyone22.cook.ui.common.dialog.GenericDialog
+import com.seyone22.cook.ui.common.dialog.ActiveTimersBottomSheet
+import androidx.compose.animation.animateColor
+import androidx.compose.animation.core.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Alarm
+import androidx.compose.material.icons.filled.NotificationsActive
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.Icon
+import androidx.compose.ui.unit.dp
 
 @RequiresApi(Build.VERSION_CODES.TIRAMISU)
 @Composable
@@ -52,6 +64,9 @@ fun CookApp(
 
     var overlayShown by remember { mutableStateOf(false) }
     val loading by sharedViewModel.isLoading.collectAsState()
+
+    val activeTimers by com.seyone22.cook.service.TimerService.activeTimers.collectAsState()
+    var showActiveTimersDialog by remember { mutableStateOf(false) }
 
     val currentDialog by sharedViewModel.currentDialog
     currentDialog?.let {
@@ -75,40 +90,127 @@ fun CookApp(
         }
     }
 
-    Scaffold(
-        containerColor = MaterialTheme.colorScheme.background,
-        snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
-        bottomBar = {
-            CookNavBar(
-                currentActivity = navBackStackEntry?.destination?.route,
-                navigateToScreen = { screen -> navController.navigate(screen) },
-                visible = !overlayShown
-            )
-        },
-        floatingActionButton = {
-            CookFAB(
-                currentActivity = navBackStackEntry?.destination?.route,
-                navigateToScreen = { screen -> navController.navigate(screen) },
-                visible = !overlayShown
-            )
-        }) { innerPadding ->
-        CookNavHost(
-            snackbarHostState = snackbarHostState,
-            navController = navController,
-            innerPadding = innerPadding,
-            setOverlayStatus = {
-                Log.d("TAG", "CookApp: $it")
-                overlayShown = it
+    Box(modifier = Modifier.fillMaxSize()) {
+        Scaffold(
+            containerColor = MaterialTheme.colorScheme.background,
+            snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
+            bottomBar = {
+                CookNavBar(
+                    currentActivity = navBackStackEntry?.destination?.route,
+                    navigateToScreen = { screen -> navController.navigate(screen) },
+                    visible = !overlayShown
+                )
             },
-        )
-    }
+            floatingActionButton = {
+                CookFAB(
+                    currentActivity = navBackStackEntry?.destination?.route,
+                    navigateToScreen = { screen -> navController.navigate(screen) },
+                    visible = !overlayShown
+                )
+            }) { innerPadding ->
+            CookNavHost(
+                snackbarHostState = snackbarHostState,
+                navController = navController,
+                innerPadding = innerPadding,
+                setOverlayStatus = {
+                    Log.d("TAG", "CookApp: $it")
+                    overlayShown = it
+                },
+            )
+        }
 
-    if (loading) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(MaterialTheme.colorScheme.background.copy(alpha = 0.6f)),
-            contentAlignment = Alignment.Center
-        ) { CircularProgressIndicator() }
+        // Floating Pill
+        if (activeTimers.isNotEmpty()) {
+            val soonest = activeTimers.filter { !it.isRinging && it.isRunning }
+                .minByOrNull { it.remainingSeconds }
+                ?: activeTimers.firstOrNull()
+
+            if (soonest != null) {
+                val anyRinging = activeTimers.any { it.isRinging }
+                val displayTime = if (soonest.isRinging) "Done!" else formatAppTime(soonest.remainingSeconds)
+                val pillText = if (activeTimers.size == 1) {
+                    "${soonest.label}: $displayTime"
+                } else {
+                    "${activeTimers.size} Timers (${soonest.label}: $displayTime)"
+                }
+
+                val infiniteTransition = rememberInfiniteTransition(label = "pillPulse")
+                val animatedPillColor = infiniteTransition.animateColor(
+                    initialValue = MaterialTheme.colorScheme.errorContainer,
+                    targetValue = MaterialTheme.colorScheme.error,
+                    animationSpec = infiniteRepeatable(
+                        animation = tween(800, easing = LinearEasing),
+                        repeatMode = RepeatMode.Reverse
+                    ),
+                    label = "pulseColor"
+                )
+                val pillColor = if (anyRinging) animatedPillColor.value else MaterialTheme.colorScheme.primaryContainer
+                val contentColor = if (anyRinging) {
+                    MaterialTheme.colorScheme.onError
+                } else {
+                    MaterialTheme.colorScheme.onPrimaryContainer
+                }
+
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .padding(top = 48.dp)
+                        .statusBarsPadding()
+                ) {
+                    Surface(
+                        onClick = { showActiveTimersDialog = true },
+                        color = pillColor,
+                        contentColor = contentColor,
+                        shape = RoundedCornerShape(24.dp),
+                        tonalElevation = 6.dp,
+                        shadowElevation = 8.dp,
+                        modifier = Modifier.padding(horizontal = 16.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = if (anyRinging) Icons.Default.NotificationsActive else Icons.Default.Alarm,
+                                contentDescription = "Active Timer",
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = pillText,
+                                style = MaterialTheme.typography.labelLarge
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        if (showActiveTimersDialog) {
+            ActiveTimersBottomSheet(
+                activeTimers = activeTimers,
+                onDismissRequest = { showActiveTimersDialog = false }
+            )
+        }
+
+        if (loading) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(MaterialTheme.colorScheme.background.copy(alpha = 0.6f)),
+                contentAlignment = Alignment.Center
+            ) { CircularProgressIndicator() }
+        }
+    }
+}
+
+private fun formatAppTime(secondsLeft: Long): String {
+    val h = secondsLeft / 3600
+    val m = (secondsLeft % 3600) / 60
+    val s = secondsLeft % 60
+    return if (h > 0) {
+        String.format("%02d:%02d:%02d", h, m, s)
+    } else {
+        String.format("%02d:%02d", m, s)
     }
 }

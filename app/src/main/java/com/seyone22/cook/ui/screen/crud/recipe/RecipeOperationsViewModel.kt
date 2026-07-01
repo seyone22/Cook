@@ -33,6 +33,16 @@ import com.seyone22.cook.helper.RecipeFileHandler.compressImageFile
 import com.seyone22.cook.helper.loadBitmapFromUrl
 import com.seyone22.cook.provider.KtorClientProvider.client
 import com.seyone22.cook.service.resolveAndSaveIngredient
+import io.ktor.client.request.get
+import io.ktor.client.request.parameter
+import io.ktor.client.request.accept
+import io.ktor.client.statement.bodyAsText
+import io.ktor.http.ContentType
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -58,6 +68,111 @@ class RecipeOperationsViewModel(
 ) : ViewModel() {
     private val _addRecipeViewState = MutableStateFlow(AddRecipeViewState())
     val addRecipeViewState: StateFlow<AddRecipeViewState> get() = _addRecipeViewState
+
+    private val _searchQuery = MutableStateFlow("")
+    val searchQuery: StateFlow<String> = _searchQuery
+
+    private val _searchResults = MutableStateFlow<List<Ingredient>>(emptyList())
+    val searchResults: StateFlow<List<Ingredient>> = _searchResults
+
+    private val _isSearching = MutableStateFlow(false)
+    val isSearching: StateFlow<Boolean> = _isSearching
+
+    fun updateSearchQuery(query: String) {
+        _searchQuery.value = query
+        performIngredientSearch(query)
+    }
+
+    private var searchJob: kotlinx.coroutines.Job? = null
+
+    private fun performIngredientSearch(query: String) {
+        searchJob?.cancel()
+        if (query.trim().isBlank()) {
+            _searchResults.value = emptyList()
+            return
+        }
+
+        searchJob = viewModelScope.launch(Dispatchers.IO) {
+            _isSearching.value = true
+            try {
+                // 1. Search local DB
+                val localList = ingredientRepository.getAllIngredients().firstOrNull()?.filterNotNull() ?: emptyList()
+                val localMatches = localList.filter {
+                    it.name.contains(query, ignoreCase = true)
+                }
+
+                // 2. Search remote DB via API (text search)
+                val remoteResponse = try {
+                    val response = client.get("https://food.seyone.dev/api/ingredients") {
+                        parameter("query", query)
+                        parameter("limit", 20)
+                        accept(io.ktor.http.ContentType.Application.Json)
+                    }
+                    if (response.status.value == 200) {
+                        val root = Json.parseToJsonElement(response.bodyAsText()).jsonObject
+                        root["results"]?.jsonArray?.map { it.jsonObject } ?: emptyList()
+                    } else {
+                        emptyList()
+                    }
+                } catch (e: Exception) {
+                    Log.e("RecipeOperationsVM", "Remote search failed: ${e.localizedMessage}")
+                    emptyList()
+                }
+
+                // Map remote results, ensuring we don't duplicate local matches
+                val mappedRemotes = remoteResponse.mapNotNull { obj ->
+                    val remoteId = obj["id"]?.jsonPrimitive?.contentOrNull ?: obj["_id"]?.jsonPrimitive?.contentOrNull
+                    if (remoteId.isNullOrBlank()) return@mapNotNull null
+                    
+                    val name = obj["name"]?.jsonPrimitive?.contentOrNull ?: ""
+                    val category = obj["category"]?.jsonPrimitive?.contentOrNull ?: ""
+                    val imageUrl = obj["image"]?.jsonObject?.get("url")?.jsonPrimitive?.contentOrNull ?: ""
+
+                    val locallyCached = localList.find { it.foodDbId == remoteId }
+                    if (locallyCached != null) {
+                        locallyCached
+                    } else {
+                        Ingredient(
+                            id = UUID(0L, 0L),
+                            foodDbId = remoteId,
+                            name = name,
+                            category = category,
+                            image = imageUrl
+                        )
+                    }
+                }
+
+                val combined = (localMatches + mappedRemotes).distinctBy { it.foodDbId ?: it.id.toString() }
+                _searchResults.value = combined
+            } catch (e: Exception) {
+                Log.e("RecipeOperationsVM", "Search error: ${e.localizedMessage}")
+            } finally {
+                _isSearching.value = false
+            }
+        }
+    }
+
+    suspend fun getOrInsertIngredient(ingredient: Ingredient): Ingredient {
+        return withContext(Dispatchers.IO) {
+            val existing = if (!ingredient.foodDbId.isNullOrBlank()) {
+                ingredientRepository.getIngredientByFoodDbId(ingredient.foodDbId).firstOrNull()
+            } else {
+                ingredientRepository.getIngredientByName(ingredient.name).firstOrNull()
+            }
+
+            if (existing != null) {
+                existing
+            } else {
+                val toInsert = if (ingredient.id == UUID(0L, 0L)) {
+                    ingredient.copy(id = UUID.randomUUID())
+                } else {
+                    ingredient
+                }
+                ingredientRepository.insertIngredient(toInsert)
+                toInsert
+            }
+        }
+    }
 
     fun fetchData(id: UUID = UUID.randomUUID()) {
         viewModelScope.launch {

@@ -38,6 +38,9 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.RoundedCornerShape
+import com.seyone22.cook.service.ActiveTimer
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavController
 import com.seyone22.cook.data.model.RecipeIngredient
@@ -68,7 +71,7 @@ fun CookingScreen(
     val cookingViewState by viewModel.cookingViewState.collectAsStateWithLifecycle()
     val activeInstructions by viewModel.activeInstructions.collectAsStateWithLifecycle()
     val checkedIngredients by viewModel.checkedIngredients.collectAsStateWithLifecycle()
-    val timeLeft by com.seyone22.cook.service.TimerService.remainingTime.collectAsStateWithLifecycle()
+    val activeTimers by com.seyone22.cook.service.TimerService.activeTimers.collectAsStateWithLifecycle()
     val scaleFactor by viewModel.scaleFactor.collectAsStateWithLifecycle()
 
     val pagerState = rememberPagerState(pageCount = { activeInstructions.size })
@@ -179,7 +182,7 @@ fun CookingScreen(
                 }
 
                 AnimatedVisibility(
-                    visible = timeLeft != null,
+                    visible = activeTimers.isNotEmpty(),
                     enter = fadeIn() + scaleIn(),
                     exit = fadeOut() + scaleOut()
                 ) {
@@ -188,9 +191,17 @@ fun CookingScreen(
                         onClick = { selectedTab = 1; showDashboard = true },
                         icon = { Icon(Icons.Default.Timer, null) },
                         text = {
-                            val mins = (timeLeft ?: 0) / 60
-                            val secs = (timeLeft ?: 0) % 60
-                            Text(String.format("%02d:%02d", mins, secs))
+                            val soonest = activeTimers.filter { !it.isRinging && it.isRunning }
+                                .minByOrNull { it.remainingSeconds } ?: activeTimers.firstOrNull()
+                            if (soonest != null) {
+                                val timeStr = if (soonest.isRinging) "Done!" else {
+                                    val h = soonest.remainingSeconds / 3600
+                                    val m = (soonest.remainingSeconds % 3600) / 60
+                                    val s = soonest.remainingSeconds % 60
+                                    if (h > 0) String.format("%02d:%02d:%02d", h, m, s) else String.format("%02d:%02d", m, s)
+                                }
+                                Text("${soonest.label}: $timeStr")
+                            }
                         },
                         containerColor = MaterialTheme.colorScheme.tertiaryContainer
                     )
@@ -273,7 +284,7 @@ fun CookingScreen(
             onDismissRequest = { showTimerDialog = false },
             confirmButton = {
                 Button(onClick = {
-                    com.seyone22.cook.service.TimerService.start(context, selectedTimerDuration)
+                    com.seyone22.cook.service.TimerService.addTimer(context, selectedTimerDuration, "Timer")
                     showTimerDialog = false
                 }) { Text("Start") }
             },
@@ -304,8 +315,8 @@ fun CookingScreen(
                 ingredients = ingredientsForRecipe,
                 checkedIds = checkedIngredients,
                 onToggleIngredient = { viewModel.toggleIngredient(it) },
-                timeLeft = timeLeft,
-                onStopTimer = { com.seyone22.cook.service.TimerService.stop(context) },
+                activeTimers = activeTimers,
+                context = context,
                 viewModel = viewModel,
                 onScaleClick = {
                     // We don't necessarily have to close the dashboard,
@@ -324,10 +335,10 @@ fun DashboardContent(
     ingredients: List<RecipeIngredient?>,
     checkedIds: Set<Long>,
     onToggleIngredient: (Long) -> Unit,
-    timeLeft: Long?,
-    onStopTimer: () -> Unit,
+    activeTimers: List<ActiveTimer>,
+    context: Context,
     viewModel: CookingViewModel,
-    onScaleClick: () -> Unit // Add this
+    onScaleClick: () -> Unit
 ) {
     Column(modifier = Modifier.fillMaxWidth().navigationBarsPadding()) {
         TabRow(selectedTabIndex = selectedTab) {
@@ -343,13 +354,12 @@ fun DashboardContent(
                     checkedIds = checkedIds,
                     onToggle = onToggleIngredient,
                     viewModel = viewModel,
-                    onScaleClick = onScaleClick // Pass it down
+                    onScaleClick = onScaleClick
                 )
-                1 -> TimerTabContent(timeLeft, onStopTimer)
+                1 -> TimerTabContent(activeTimers, context)
                 2 -> {
                     val isMetric by viewModel.isMetric.collectAsStateWithLifecycle()
 
-                    // 2. Pass state and the toggle function to the tab
                     UnitTabContent(
                         isMetric = isMetric,
                         onToggle = { enabled -> viewModel.toggleUnitSystem(enabled) }
@@ -451,13 +461,98 @@ fun IngredientTabContent(
 }
 
 @Composable
-fun TimerTabContent(timeLeft: Long?, onStop: () -> Unit) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
-        if (timeLeft != null) {
-            Text("Active Timer", style = MaterialTheme.typography.titleMedium)
-            Text(String.format("%02d:%02d", timeLeft / 60, timeLeft % 60), style = MaterialTheme.typography.displayMedium)
-            Button(onClick = onStop, colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)) { Text("Stop Timer") }
-        } else { Text("No active timers") }
+fun TimerTabContent(activeTimers: List<ActiveTimer>, context: Context) {
+    var labelText by remember { mutableStateOf("") }
+    var minutesInput by remember { mutableStateOf("") }
+    var secondsInput by remember { mutableStateOf("") }
+
+    Column(
+        modifier = Modifier.fillMaxWidth().fillMaxHeight(),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        if (activeTimers.isNotEmpty()) {
+            Box(modifier = Modifier.weight(1f)) {
+                LazyColumn(
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    items(activeTimers, key = { it.id }) { timer ->
+                        com.seyone22.cook.ui.common.dialog.TimerRowItem(timer = timer, context = context)
+                    }
+                }
+            }
+        } else {
+            Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                Text(
+                    text = "No active timers",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(8.dp))
+        HorizontalDivider()
+        Spacer(modifier = Modifier.height(8.dp))
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            OutlinedTextField(
+                value = labelText,
+                onValueChange = { labelText = it },
+                label = { Text("Label") },
+                placeholder = { Text("Timer") },
+                singleLine = true,
+                modifier = Modifier.weight(1.5f)
+            )
+
+            OutlinedTextField(
+                value = minutesInput,
+                onValueChange = { minutesInput = it.take(2) },
+                label = { Text("Min") },
+                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                    keyboardType = androidx.compose.ui.text.input.KeyboardType.Number
+                ),
+                modifier = Modifier.weight(1f)
+            )
+
+            OutlinedTextField(
+                value = secondsInput,
+                onValueChange = { secondsInput = it.take(2) },
+                label = { Text("Sec") },
+                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                    keyboardType = androidx.compose.ui.text.input.KeyboardType.Number
+                ),
+                modifier = Modifier.weight(1f)
+            )
+
+            IconButton(
+                onClick = {
+                    val minutes = minutesInput.toLongOrNull() ?: 0L
+                    val seconds = secondsInput.toLongOrNull() ?: 0L
+                    val total = (minutes * 60) + seconds
+                    if (total > 0L) {
+                        val finalLabel = labelText.trim().ifEmpty { "Timer" }
+                        com.seyone22.cook.service.TimerService.addTimer(context, total, finalLabel)
+                        labelText = ""
+                        minutesInput = ""
+                        secondsInput = ""
+                    }
+                },
+                modifier = Modifier
+                    .size(48.dp)
+                    .background(MaterialTheme.colorScheme.primary, shape = RoundedCornerShape(12.dp))
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Add,
+                    contentDescription = "Add Timer",
+                    tint = MaterialTheme.colorScheme.onPrimary
+                )
+            }
+        }
     }
 }
 

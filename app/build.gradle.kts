@@ -12,12 +12,12 @@ plugins {
 
 android {
     namespace = "com.seyone22.cook"
-    compileSdk = 36
+    compileSdk = 37
 
     defaultConfig {
         applicationId = "com.seyone22.cook"
         minSdk = 30
-        targetSdk = 36
+        targetSdk = 37
         versionCode = 5
         versionName = "v5.0.0-beta3"
 
@@ -75,7 +75,7 @@ android {
 
 kotlin {
     compilerOptions {
-        jvmTarget.set(JvmTarget.JVM_1_8)
+        jvmTarget.set(JvmTarget.JVM_17)
     }
 }
 

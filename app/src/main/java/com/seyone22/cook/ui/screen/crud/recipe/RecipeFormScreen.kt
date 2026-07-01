@@ -58,6 +58,7 @@ import com.seyone22.cook.ui.screen.crud.recipe.composables.RecipeFormFieldsSecti
 import com.seyone22.cook.ui.screen.crud.recipe.composables.RecipeFormImageCarousel
 import com.seyone22.cook.ui.screen.crud.recipe.composables.RecipeFormIngredientSection
 import com.seyone22.cook.ui.screen.crud.recipe.composables.RecipeFormInstructionSection
+import com.seyone22.cook.ui.screen.crud.recipe.composables.IngredientSearchBottomSheet
 import kotlinx.coroutines.launch
 import recipeimporter.model.HowToSection
 import recipeimporter.model.HowToStep
@@ -421,32 +422,22 @@ fun RecipeFormScreen(
 
         // Search Bottom Sheet
         if (showSearchSheet) {
-            ModalBottomSheet(
+            IngredientSearchBottomSheet(
+                initialQuery = searchInitialQuery,
+                viewModel = viewModel,
                 onDismissRequest = { showSearchSheet = false },
-                sheetState = sheetState
-            ) {
-                // Placeholder for future "IngredientSearchBottomSheet"
-                Text(
-                    text = "Search Database for '${searchInitialQuery}'",
-                    modifier = Modifier.padding(16.dp),
-                    style = androidx.compose.material3.MaterialTheme.typography.titleMedium
-                )
-
-                // Example of how you will update the selected row when a result is clicked:
-                /*
-                Button(onClick = {
+                onIngredientSelected = { selectedIngredient ->
                     if (activeIngredientIndex != -1) {
                         val currentItem = formState.value.recipeIngredients[activeIngredientIndex]
                         formState.value.recipeIngredients[activeIngredientIndex] = currentItem.copy(
-                            // Update fields based on search result
-                            foodDbId = "new_db_id",
-                            // Keep original name or overwrite based on user choice
+                            ingredientId = selectedIngredient.id,
+                            foodDbId = selectedIngredient.foodDbId,
+                            name = selectedIngredient.name
                         )
                     }
                     showSearchSheet = false
-                }) { Text("Select Match") }
-                */
-            }
+                }
+            )
         }
     }
 }

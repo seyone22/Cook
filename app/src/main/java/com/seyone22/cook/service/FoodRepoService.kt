@@ -176,77 +176,117 @@ suspend fun resolveAndSaveIngredient(
     ingredientRepository: IngredientRepository,
     ingredientProductRepository: IngredientVariantRepository
 ): RecipeIngredient {
+    val trimmedName = parsed.ingredient.trim()
+    if (trimmedName.isBlank()) {
+        return RecipeIngredient(
+            id = 0,
+            recipeId = UUID.randomUUID(),
+            ingredientId = UUID.randomUUID(),
+            foodDbId = null,
+            name = "",
+            quantity = parsed.quantity ?: 0.0,
+            unit = parsed.unit ?: "pcs",
+            notes = parsed.notes
+        )
+    }
 
-    // --- 1. Network Match (Attempt to find the "Tag") ---
-    val matchResult = try {
-        if (parsed.ingredient.isBlank()) null else {
-            val response = client.get("https://food.seyone.dev/api/ingredients/vector") {
-                parameter("query", parsed.ingredient)
-                parameter("includeProducts", true)
+    // 1. Check local Room database first
+    val localIngredients = try {
+        ingredientRepository.getAllIngredients().firstOrNull()?.filterNotNull() ?: emptyList()
+    } catch (e: Exception) {
+        Log.e("IngredientResolution", "Failed to query local database: ${e.localizedMessage}")
+        emptyList()
+    }
+
+    val localMatch = localIngredients.find { it.name.trim().equals(trimmedName, ignoreCase = true) }
+
+    val localIngredientId: UUID
+    val remoteId: String?
+    val finalName: String
+
+    if (localMatch != null) {
+        // Reuse local match
+        localIngredientId = localMatch.id
+        remoteId = localMatch.foodDbId
+        finalName = localMatch.name
+        Log.d("IngredientResolution", "Local match found: $finalName ($localIngredientId)")
+    } else {
+        // 2. Query the remote API using text search
+        val searchResult = try {
+            val response = client.get("https://food.seyone.dev/api/ingredients") {
+                parameter("query", trimmedName)
                 parameter("limit", 1)
                 accept(ContentType.Application.Json)
             }
-            val root = Json.parseToJsonElement(response.bodyAsText()).jsonObject
-            root["results"]?.jsonArray?.firstOrNull()?.jsonObject
+            if (response.status.value == 200) {
+                val root = Json.parseToJsonElement(response.bodyAsText()).jsonObject
+                root["results"]?.jsonArray?.firstOrNull()?.jsonObject
+            } else {
+                null
+            }
+        } catch (e: Exception) {
+            Log.w("IngredientResolution", "Remote text search failed: ${e.localizedMessage}")
+            null
         }
-    } catch (e: Exception) {
-        Log.w("IngredientResolution", "Network match failed: ${e.localizedMessage}")
-        null
-    }
 
-    // --- 2. Determine Identifiers ---
-    val localIngredientId: UUID
-    val remoteId: String?
+        if (searchResult != null) {
+            remoteId = searchResult["_id"]?.jsonPrimitive?.contentOrNull
+            val canonicalName = searchResult["name"]?.jsonPrimitive?.contentOrNull ?: trimmedName
+            finalName = canonicalName
 
-    if (matchResult != null) {
-        // --- MATCH FOUND ---
-        remoteId = matchResult["_id"]?.jsonPrimitive?.contentOrNull
+            // Check if this remote ID is already in Room
+            val existing = if (remoteId != null) {
+                ingredientRepository.getIngredientByFoodDbId(remoteId).firstOrNull()
+            } else null
 
-        // This is the name from the DB (e.g. "Wheat Flour, White")
-        val canonicalName = matchResult["name"]?.jsonPrimitive?.contentOrNull ?: parsed.ingredient
-
-        // Check if we already have this canonical item in our library
-        val existing = remoteId?.let { ingredientRepository.getIngredientByFoodDbId(it).firstOrNull() }
-
-        if (existing != null) {
-            localIngredientId = existing.id
+            if (existing != null) {
+                localIngredientId = existing.id
+            } else {
+                // Save new canonical ingredient locally
+                localIngredientId = UUID.randomUUID()
+                val newIngredient = Ingredient(
+                    id = localIngredientId,
+                    name = canonicalName,
+                    foodDbId = remoteId,
+                    category = searchResult["category"]?.jsonPrimitive?.contentOrNull ?: "",
+                    country = emptyList(), region = emptyList(), cuisine = emptyList(),
+                    flavor_profile = emptyList(), dietary_flags = emptyList(), comment = "", image = ""
+                )
+                try {
+                    ingredientRepository.insertIngredient(newIngredient)
+                    Log.d("IngredientResolution", "Inserted remote match locally: $canonicalName")
+                } catch (e: Exception) {
+                    Log.e("IngredientResolution", "Failed to insert ingredient: ${e.localizedMessage}")
+                }
+            }
         } else {
-            // New Canonical Item: Save it using the DB's official name
+            // 3. Fallback: Create a provisional placeholder
+            remoteId = null
             localIngredientId = UUID.randomUUID()
-            val newIngredient = Ingredient(
+            finalName = trimmedName
+
+            val provisionalIngredient = Ingredient(
                 id = localIngredientId,
-                name = canonicalName, // DB Name
-                foodDbId = remoteId,
+                name = trimmedName,
+                foodDbId = null,
                 country = emptyList(), region = emptyList(), cuisine = emptyList(),
                 flavor_profile = emptyList(), dietary_flags = emptyList(), comment = "", image = ""
             )
-            ingredientRepository.insertIngredient(newIngredient)
+            try {
+                ingredientRepository.insertIngredient(provisionalIngredient)
+                Log.d("IngredientResolution", "Inserted provisional ingredient locally: $trimmedName")
+            } catch (e: Exception) {
+                Log.e("IngredientResolution", "Failed to insert provisional: ${e.localizedMessage}")
+            }
         }
-    } else {
-        // --- NO MATCH (Provisional) ---
-        // Create a placeholder. We use the recipe name as the DB name since we have nothing else.
-        remoteId = null
-        localIngredientId = UUID.randomUUID()
-
-        val provisionalIngredient = Ingredient(
-            id = localIngredientId,
-            name = parsed.ingredient, // Fallback to recipe name
-            foodDbId = null,
-            country = emptyList(), region = emptyList(), cuisine = emptyList(),
-            flavor_profile = emptyList(), dietary_flags = emptyList(), comment = "", image = ""
-        )
-        ingredientRepository.insertIngredient(provisionalIngredient)
     }
 
-    // --- 3. Create Recipe Ingredient (PRESERVE PROVISIONAL DATA) ---
     return RecipeIngredient(
         id = 0,
-        recipeId = UUID.randomUUID(), // To be set by ViewModel
-        ingredientId = localIngredientId, // Link to the DB item (Reference)
-        foodDbId = remoteId,              // Link to the DB item (Reference)
-
-        // HERE IS THE FIX: Always use the parsed name/qty/unit for the RecipeIngredient entry
-        name = parsed.ingredient,
+        recipeId = UUID.randomUUID(), // Will be updated by view model when saving
+        ingredientId = localIngredientId,
+        foodDbId = remoteId,
+        name = parsed.ingredient, // Keep the original parsed name for the recipe display
         quantity = parsed.quantity ?: 0.0,
         unit = parsed.unit ?: "pcs",
         notes = parsed.notes

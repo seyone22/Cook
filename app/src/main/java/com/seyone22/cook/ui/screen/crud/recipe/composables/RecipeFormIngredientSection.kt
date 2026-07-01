@@ -1,28 +1,12 @@
 package com.seyone22.cook.ui.screen.crud.recipe.composables
 
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExposedDropdownMenuBox
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.MenuAnchorType
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -35,33 +19,19 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.shape.RoundedCornerShape
 import com.seyone22.cook.data.model.Measure
 import com.seyone22.cook.data.model.RecipeIngredientDetails
 import java.util.UUID
 
-/**
- * A Composable that renders the ingredient editing section of a recipe form.
- *
- * This section allows users to view, add, update, and remove ingredients from a recipe.
- * It consists of a header, a list of ingredient input rows (name, quantity, unit), and an "Add" button.
- * Each row provides specific interactions for ingredient details, including a callback to trigger an external search.
- *
- * @param recipeIngredients The current list of ingredient details to display.
- * @param allMeasures A list of available measurement units (e.g., "kg", "cup") used for autocomplete suggestions. Should only contain reference data, not the full database of ingredients.
- * @param onAddRecipeIngredient Callback invoked when the user clicks the "Add Ingredient" button. Provides a new, empty [RecipeIngredientDetails] object.
- * @param onUpdateRecipeIngredient Callback invoked when any field within a specific ingredient row is modified. Provides the index and the updated [RecipeIngredientDetails].
- * @param onRemoveRecipeIngredient Callback invoked when the remove/close icon is clicked on a specific row.
- * @param onTriggerIngredientSearch Callback invoked when the search icon within an ingredient name field is clicked. Provides the index of the row and the current name text, typically used to open a selection bottom sheet.
- * @param modifier The [Modifier] to be applied to the root Column of this section.
- */
 @Composable
 fun RecipeFormIngredientSection(
     recipeIngredients: List<RecipeIngredientDetails>,
-    allMeasures: List<Measure?>, // Only pass small lists (Units), not DB Ingredients
+    allMeasures: List<Measure?>,
     onAddRecipeIngredient: (RecipeIngredientDetails) -> Unit,
     onUpdateRecipeIngredient: (Int, RecipeIngredientDetails) -> Unit,
     onRemoveRecipeIngredient: (RecipeIngredientDetails) -> Unit,
-    onTriggerIngredientSearch: (Int, String) -> Unit, // Callback to open BottomSheet
+    onTriggerIngredientSearch: (Int, String) -> Unit,
     modifier: Modifier = Modifier
 ) {
     Column(
@@ -75,15 +45,16 @@ fun RecipeFormIngredientSection(
             modifier = Modifier.padding(horizontal = 4.dp)
         )
 
-        // List of Rows
+        // List of Cards
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             recipeIngredients.forEachIndexed { index, recipeIngredient ->
-                IngredientInputRow(
+                IngredientInputCard(
                     ingredient = recipeIngredient,
                     allMeasures = allMeasures,
                     onUpdate = { updated -> onUpdateRecipeIngredient(index, updated) },
                     onRemove = { onRemoveRecipeIngredient(recipeIngredient) },
-                    onSearchClick = { onTriggerIngredientSearch(index, recipeIngredient.name) })
+                    onSearchClick = { onTriggerIngredientSearch(index, recipeIngredient.name) }
+                )
             }
         }
 
@@ -92,8 +63,8 @@ fun RecipeFormIngredientSection(
             onClick = {
                 onAddRecipeIngredient(
                     RecipeIngredientDetails(
-                        recipeId = UUID.randomUUID(), // Temp
-                        ingredientId = UUID.randomUUID(), // Temp
+                        recipeId = UUID.randomUUID(),
+                        ingredientId = UUID.randomUUID(),
                         foodDbId = "", name = "", quantity = "", unit = "", notes = null
                     )
                 )
@@ -111,106 +82,220 @@ fun RecipeFormIngredientSection(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun IngredientInputRow(
+private fun IngredientInputCard(
     ingredient: RecipeIngredientDetails,
     allMeasures: List<Measure?>,
     onUpdate: (RecipeIngredientDetails) -> Unit,
     onRemove: () -> Unit,
     onSearchClick: () -> Unit
 ) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.Top
-    ) {
-        // 1. Name Field (Weight 1 - takes available space)
-        OutlinedTextField(
-            value = ingredient.name,
-            onValueChange = { onUpdate(ingredient.copy(name = it)) },
-            label = { Text("Ingredient") },
-            modifier = Modifier.weight(1f),
-            singleLine = true,
-            keyboardOptions = KeyboardOptions(
-                capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Next
-            ),
-            // The "Link" button to trigger search/matching
-            leadingIcon = {
-                IconButton(onClick = onSearchClick) {
-                    Icon(
-                        imageVector = Icons.Default.Search,
-                        contentDescription = "Search Database",
-                        tint = if (!ingredient.foodDbId.isNullOrBlank()) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            })
+    var isExpanded by remember { mutableStateOf(ingredient.name.isBlank()) }
+    val isLinked = !ingredient.foodDbId.isNullOrBlank()
 
-        // 2. Quantity (Fixed Width)
-        OutlinedTextField(
-            value = ingredient.quantity,
-            onValueChange = { onUpdate(ingredient.copy(quantity = it)) },
-            label = { Text("Qty") },
-            modifier = Modifier.width(70.dp),
-            singleLine = true,
-            keyboardOptions = KeyboardOptions(
-                keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Next
-            )
+    ElevatedCard(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 4.dp),
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.elevatedCardColors(
+            containerColor = if (isExpanded) MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f) else MaterialTheme.colorScheme.surface
         )
-
-        // 3. Unit (Fixed Width with Autocomplete)
-        var unitExpanded by remember { mutableStateOf(false) }
-
-        ExposedDropdownMenuBox(
-            expanded = unitExpanded,
-            onExpandedChange = { unitExpanded = !unitExpanded },
-            modifier = Modifier.width(90.dp)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp)
         ) {
-            OutlinedTextField(
-                value = ingredient.unit,
-                onValueChange = {
-                    onUpdate(ingredient.copy(unit = it))
-                    unitExpanded = true // Keep menu open while typing to filter
-                },
-                label = { Text("Unit") },
-                modifier = Modifier.menuAnchor(MenuAnchorType.PrimaryEditable, true),
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
-                trailingIcon = null // Removed icon to save space
-            )
-
-            // Simple filtering for units
-            if (unitExpanded) {
-                val filteredUnits = allMeasures.filter {
-                    it?.abbreviation?.contains(
-                        ingredient.unit, ignoreCase = true
-                    ) == true || it?.name?.contains(ingredient.unit, ignoreCase = true) == true
-                }
-
-                if (filteredUnits.isNotEmpty()) {
-                    ExposedDropdownMenu(
-                        expanded = unitExpanded, onDismissRequest = { unitExpanded = false }) {
-                        filteredUnits.forEach { measure ->
-                            measure?.let {
-                                DropdownMenuItem(text = { Text(it.abbreviation) }, onClick = {
-                                    onUpdate(ingredient.copy(unit = it.abbreviation))
-                                    unitExpanded = false
-                                })
-                            }
+            // Collapsed view (Header)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { isExpanded = !isExpanded },
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    val displayQty = ingredient.quantity.trim()
+                    val displayUnit = ingredient.unit.trim()
+                    val qtyUnitText = if (displayQty.isNotEmpty() || displayUnit.isNotEmpty()) {
+                        "($displayQty $displayUnit)"
+                    } else ""
+                    
+                    Text(
+                        text = if (ingredient.name.isBlank()) "New Ingredient" else "${ingredient.name} $qtyUnitText",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = if (ingredient.name.isBlank()) MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f) else MaterialTheme.colorScheme.onSurface
+                    )
+                    
+                    Spacer(modifier = Modifier.height(4.dp))
+                    
+                    // Link status chip
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (isLinked) Icons.Default.Link else Icons.Default.LinkOff,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                            tint = if (isLinked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
+                        )
+                        Text(
+                            text = if (isLinked) "Linked to Food DB" else "Provisional",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = if (isLinked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
+                        )
+                        if (!ingredient.notes.isNullOrBlank()) {
+                            Text(
+                                text = " • ${ingredient.notes}",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
                     }
                 }
-            }
-        }
 
-        // 4. Remove Button (Aligned Center Vertically)
-        IconButton(
-            onClick = onRemove,
-            modifier = Modifier.padding(top = 8.dp) // Align visually with text fields
-        ) {
-            Icon(
-                imageVector = Icons.Default.Close,
-                contentDescription = "Remove",
-                tint = MaterialTheme.colorScheme.error
-            )
+                // Collapsed Action Buttons
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    IconButton(onClick = onSearchClick) {
+                        Icon(
+                            imageVector = Icons.Default.Search,
+                            contentDescription = "Search Database",
+                            tint = if (isLinked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    IconButton(onClick = { isExpanded = !isExpanded }) {
+                        Icon(
+                            imageVector = if (isExpanded) Icons.Default.Check else Icons.Default.Edit,
+                            contentDescription = if (isExpanded) "Collapse" else "Edit details"
+                        )
+                    }
+                    IconButton(onClick = onRemove) {
+                        Icon(
+                            imageVector = Icons.Default.Delete,
+                            contentDescription = "Remove",
+                            tint = MaterialTheme.colorScheme.error
+                        )
+                    }
+                }
+            }
+
+            // Expanded input fields
+            AnimatedVisibility(visible = isExpanded) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    HorizontalDivider(modifier = Modifier.padding(bottom = 8.dp))
+                    
+                    // Name Field
+                    OutlinedTextField(
+                        value = ingredient.name,
+                        onValueChange = { onUpdate(ingredient.copy(name = it)) },
+                        label = { Text("Ingredient Name") },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(
+                            capitalization = KeyboardCapitalization.Sentences,
+                            imeAction = ImeAction.Next
+                        )
+                    )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        // Quantity
+                        OutlinedTextField(
+                            value = ingredient.quantity,
+                            onValueChange = { onUpdate(ingredient.copy(quantity = it)) },
+                            label = { Text("Qty") },
+                            modifier = Modifier.weight(1f),
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(
+                                keyboardType = KeyboardType.Decimal,
+                                imeAction = ImeAction.Next
+                            )
+                        )
+
+                        // Unit Autocomplete Dropdown
+                        var unitExpanded by remember { mutableStateOf(false) }
+
+                        ExposedDropdownMenuBox(
+                            expanded = unitExpanded,
+                            onExpandedChange = { unitExpanded = !unitExpanded },
+                            modifier = Modifier.weight(1.2f)
+                        ) {
+                            OutlinedTextField(
+                                value = ingredient.unit,
+                                onValueChange = {
+                                    onUpdate(ingredient.copy(unit = it))
+                                    unitExpanded = true
+                                },
+                                label = { Text("Unit") },
+                                modifier = Modifier.menuAnchor(MenuAnchorType.PrimaryEditable, true),
+                                singleLine = true,
+                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next)
+                            )
+
+                            if (unitExpanded) {
+                                val filteredUnits = allMeasures.filter {
+                                    it?.abbreviation?.contains(ingredient.unit, ignoreCase = true) == true ||
+                                    it?.name?.contains(ingredient.unit, ignoreCase = true) == true
+                                }
+
+                                if (filteredUnits.isNotEmpty()) {
+                                    ExposedDropdownMenu(
+                                        expanded = unitExpanded,
+                                        onDismissRequest = { unitExpanded = false }
+                                    ) {
+                                        filteredUnits.forEach { measure ->
+                                            measure?.let {
+                                                DropdownMenuItem(
+                                                    text = { Text(it.abbreviation) },
+                                                    onClick = {
+                                                        onUpdate(ingredient.copy(unit = it.abbreviation))
+                                                        unitExpanded = false
+                                                    }
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Notes Field
+                    OutlinedTextField(
+                        value = ingredient.notes ?: "",
+                        onValueChange = { onUpdate(ingredient.copy(notes = it.ifBlank { null })) },
+                        label = { Text("Notes (e.g. finely chopped, room temp)") },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(
+                            capitalization = KeyboardCapitalization.Sentences,
+                            imeAction = ImeAction.Done
+                        )
+                    )
+                    
+                    // Done Button
+                    Button(
+                        onClick = { isExpanded = false },
+                        modifier = Modifier.align(Alignment.End),
+                        shape = RoundedCornerShape(8.dp)
+                    ) {
+                        Icon(imageVector = Icons.Default.Check, contentDescription = null)
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Done")
+                    }
+                }
+            }
         }
     }
 }
@@ -218,7 +303,6 @@ private fun IngredientInputRow(
 @Preview(showBackground = true, widthDp = 400)
 @Composable
 fun RecipeFormIngredientSectionPreview() {
-    // Mock Data for Preview
     val mockMeasures = listOf(
         Measure(id = 1, name = "Kilogram", abbreviation = "kg", type = ""),
         Measure(id = 2, name = "Gram", abbreviation = "g", ""),
@@ -231,16 +315,16 @@ fun RecipeFormIngredientSectionPreview() {
         RecipeIngredientDetails(
             recipeId = UUID.randomUUID(),
             ingredientId = UUID.randomUUID(),
-            foodDbId = "123", // Simulate a linked ingredient
+            foodDbId = "123",
             name = "Flour",
             quantity = "2",
             unit = "cup",
-            notes = null
+            notes = "sifted"
         ),
         RecipeIngredientDetails(
             recipeId = UUID.randomUUID(),
             ingredientId = UUID.randomUUID(),
-            foodDbId = "", // Simulate an unlinked ingredient
+            foodDbId = "",
             name = "Sugar",
             quantity = "100",
             unit = "g",

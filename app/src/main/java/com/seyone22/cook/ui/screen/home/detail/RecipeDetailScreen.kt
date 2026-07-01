@@ -313,7 +313,7 @@ fun RecipeDetailScreen(
             onDismissRequest = { showTimerDialog = false },
             confirmButton = {
                 androidx.compose.material3.Button(onClick = {
-                    com.seyone22.cook.service.TimerService.start(context, selectedTimerDuration)
+                    com.seyone22.cook.service.TimerService.addTimer(context, selectedTimerDuration, "Timer")
                     showTimerDialog = false
                 }) { androidx.compose.material3.Text("Start") }
             },
