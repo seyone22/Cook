@@ -184,13 +184,9 @@ fun RecipeFormScreen(
     }
 
     // Populate formState exactly once when IMPORT data is loaded
-    LaunchedEffect(prefillRecipe, ingredients) {
+    LaunchedEffect(prefillRecipe) {
         val recipe = prefillRecipe
         if (mode == RecipeFormMode.IMPORT && recipe != null && !isImportedLoaded) {
-            // Wait for ingredients parsing if raw recipe ingredients are present but not yet parsed/loaded
-            if (recipe.ingredients.isNotEmpty() && ingredients.isEmpty()) {
-                return@LaunchedEffect
-            }
             val parsedIngredients = ingredients.map { it.toRecipeIngredientDetails() }
 
             Log.d("RecipeFormScreen", "Populating Form with ${parsedIngredients.size} ingredients")
@@ -261,6 +257,14 @@ fun RecipeFormScreen(
                 }
             }
             isImportedLoaded = true
+        }
+    }
+
+    // Separately sync imported ingredients when they arrive
+    LaunchedEffect(ingredients) {
+        if (mode == RecipeFormMode.IMPORT && ingredients.isNotEmpty() && isImportedLoaded && formState.value.recipeIngredients.isEmpty()) {
+            formState.value.recipeIngredients.clear()
+            formState.value.recipeIngredients.addAll(ingredients.map { it.toRecipeIngredientDetails() })
         }
     }
 
