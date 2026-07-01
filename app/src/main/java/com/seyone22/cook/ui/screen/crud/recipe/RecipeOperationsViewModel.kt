@@ -389,7 +389,7 @@ class RecipeOperationsViewModel(
             return true
         } catch (e: Exception) {
             Log.e("RecipeOperationsVM", "updateRecipe failed", e)
-            return false
+            throw e
         }
     }
 

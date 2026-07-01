@@ -145,102 +145,19 @@ fun RecipeFormScreen(
     var isSaving by remember { mutableStateOf(false) }
 
     // ----------------- Initialize State -----------------
-    LaunchedEffect(mode, recipeId, prefillRecipe, stringData, data.recipe, ingredients) {
-        when (mode) {
-            RecipeFormMode.ADD -> {
-                // nothing, defaults
-            }
+    var isDataLoaded by remember { mutableStateOf(false) }
+    var isImportedLoaded by remember { mutableStateOf(false) }
 
-            RecipeFormMode.IMPORT -> {
-                prefillRecipe?.let { recipe ->
-                    val currentIngredients = ingredients
-
-                    // Map to your UI model
-                    val parsedIngredients = currentIngredients.map { it.toRecipeIngredientDetails() }
-
-                    Log.d("RecipeFormScreen", "Populating Form with ${parsedIngredients.size} ingredients")
-
-                    formState.value = RecipeFormState(
-                        name = recipe.title,
-                        description = recipe.description ?: "",
-                        cookTime = recipe.cookTimeMinutes?.toString() ?: "",
-                        prepTime = recipe.prepTimeMinutes?.toString() ?: "",
-                        servingSize = recipe.yield ?: "",
-                        reference = recipe.reference ?: "",
-                        photos = recipe.imageUrls.map { it.toUri() },
-                        instructions = mutableStateListOf(),
-                        instructionSections = mutableStateListOf(),
-                        recipeIngredients = parsedIngredients.toMutableStateList(),
-                        recipeTags = mutableStateListOf<Tag>().apply {
-                            recipe.cuisine.forEach {
-                                add(Tag(name = it, category = TagType.CUISINE))
-                            }
-                            recipe.categories.forEach {
-                                add(Tag(name = it, category = TagType.CATEGORY))
-                            }
-                        }
-                    )
-
-                    // Instructions
-                    var sectionCounter = 0
-                    recipe.recipeInstructions.forEach { instruction ->
-                        when (instruction) {
-                            is HowToSection -> {
-                                sectionCounter++
-                                val section = InstructionSection(
-                                    recipeId = UUID.randomUUID(),
-                                    name = instruction.name ?: "Section $sectionCounter",
-                                    sectionNumber = sectionCounter
-                                )
-                                formState.value.instructionSections.add(section)
-                                instruction.steps.forEachIndexed { idx, step ->
-                                    formState.value.instructions.add(
-                                        Instruction(
-                                            id = 0L,
-                                            description = step.text,
-                                            stepNumber = idx,
-                                            sectionId = sectionCounter,
-                                            recipeId = UUID.randomUUID()
-                                        )
-                                    )
-                                }
-                            }
-                            is HowToStep -> {
-                                sectionCounter++
-                                val section = InstructionSection(
-                                    recipeId = UUID.randomUUID(),
-                                    name = "Step $sectionCounter",
-                                    sectionNumber = sectionCounter
-                                )
-                                formState.value.instructionSections.add(section)
-                                formState.value.instructions.add(
-                                    Instruction(
-                                        id = 0L,
-                                        description = instruction.text,
-                                        stepNumber = 0,
-                                        sectionId = sectionCounter,
-                                        recipeId = UUID.randomUUID()
-                                    )
-                                )
-                            }
-                        }
-                    }
-                }
-
-                stringData?.let { str ->
-                    formState.value = formState.value.copy(description = str)
-                }
-            }
-
-            RecipeFormMode.EDIT -> {
-                viewModel.fetchData(recipeId!!)
-            }
+    // Fetch data exactly once when Edit screen opens
+    LaunchedEffect(recipeId, mode) {
+        if (mode == RecipeFormMode.EDIT && recipeId != null) {
+            viewModel.fetchData(recipeId)
         }
     }
 
-    // Load DB data into state for EDIT
+    // Populate formState exactly once when EDIT data is loaded from DB
     LaunchedEffect(data.recipe) {
-        if (mode == RecipeFormMode.EDIT && data.recipe != null) {
+        if (mode == RecipeFormMode.EDIT && data.recipe != null && !isDataLoaded) {
             formState.value = RecipeFormState(
                 name = data.recipe?.name ?: "",
                 description = data.recipe?.description ?: "",
@@ -260,7 +177,93 @@ fun RecipeFormScreen(
                     data.recipeTags.mapNotNull { rel ->
                         data.tags.find { tag -> tag?.id == rel?.tagId }
                     }.forEach { add(it) }
-                })
+                }
+            )
+            isDataLoaded = true
+        }
+    }
+
+    // Populate formState exactly once when IMPORT data is loaded
+    LaunchedEffect(prefillRecipe, ingredients) {
+        val recipe = prefillRecipe
+        if (mode == RecipeFormMode.IMPORT && recipe != null && ingredients.isNotEmpty() && !isImportedLoaded) {
+            val parsedIngredients = ingredients.map { it.toRecipeIngredientDetails() }
+
+            Log.d("RecipeFormScreen", "Populating Form with ${parsedIngredients.size} ingredients")
+
+            formState.value = RecipeFormState(
+                name = recipe.title,
+                description = recipe.description ?: "",
+                cookTime = recipe.cookTimeMinutes?.toString() ?: "",
+                prepTime = recipe.prepTimeMinutes?.toString() ?: "",
+                servingSize = recipe.yield ?: "",
+                reference = recipe.reference ?: "",
+                photos = recipe.imageUrls.map { it.toUri() },
+                instructions = mutableStateListOf(),
+                instructionSections = mutableStateListOf(),
+                recipeIngredients = parsedIngredients.toMutableStateList(),
+                recipeTags = mutableStateListOf<Tag>().apply {
+                    recipe.cuisine.forEach {
+                        add(Tag(name = it, category = TagType.CUISINE))
+                    }
+                    recipe.categories.forEach {
+                        add(Tag(name = it, category = TagType.CATEGORY))
+                    }
+                }
+            )
+
+            // Instructions
+            var sectionCounter = 0
+            recipe.recipeInstructions.forEach { instruction ->
+                when (instruction) {
+                    is HowToSection -> {
+                        sectionCounter++
+                        val section = InstructionSection(
+                            recipeId = UUID.randomUUID(),
+                            name = instruction.name ?: "Section $sectionCounter",
+                            sectionNumber = sectionCounter
+                        )
+                        formState.value.instructionSections.add(section)
+                        instruction.steps.forEachIndexed { idx, step ->
+                            formState.value.instructions.add(
+                                Instruction(
+                                    id = 0L,
+                                    description = step.text,
+                                    stepNumber = idx,
+                                    sectionId = sectionCounter,
+                                    recipeId = UUID.randomUUID()
+                                )
+                            )
+                        }
+                    }
+                    is HowToStep -> {
+                        sectionCounter++
+                        val section = InstructionSection(
+                            recipeId = UUID.randomUUID(),
+                            name = "Step $sectionCounter",
+                            sectionNumber = sectionCounter
+                        )
+                        formState.value.instructionSections.add(section)
+                        formState.value.instructions.add(
+                            Instruction(
+                                id = 0L,
+                                description = instruction.text,
+                                stepNumber = 0,
+                                sectionId = sectionCounter,
+                                recipeId = UUID.randomUUID()
+                            )
+                        )
+                    }
+                }
+            }
+            isImportedLoaded = true
+        }
+    }
+
+    // Handle incoming description strings (e.g. from sharing or voice)
+    LaunchedEffect(stringData) {
+        stringData?.let { str ->
+            formState.value = formState.value.copy(description = str)
         }
     }
 
@@ -331,6 +334,11 @@ fun RecipeFormScreen(
                                     }
                                 } catch (e: Exception) {
                                     Log.e("RecipeFormScreen", "Error saving recipe", e)
+                                    android.widget.Toast.makeText(
+                                        context,
+                                        "Error: ${e.localizedMessage}",
+                                        android.widget.Toast.LENGTH_LONG
+                                    ).show()
                                     isSaving = false
                                 } finally {
                                     // Ensure we reset if popBackStack isn't reached
