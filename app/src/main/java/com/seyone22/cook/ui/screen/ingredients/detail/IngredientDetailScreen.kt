@@ -25,6 +25,9 @@ import androidx.compose.material.icons.filled.AlternateEmail
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Tag
+import androidx.compose.material.icons.filled.Link
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.DropdownMenu
@@ -32,6 +35,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -111,12 +115,19 @@ fun IngredientDetailScreen(
     // Observe the ingredientList StateFlow to display ingredients
     val ingredientsViewState by viewModel.ingredientsViewState.collectAsState()
 
-    val ingredient =
-        ingredientsViewState.ingredients.find { i -> i?.foodDbId.toString() == backStackEntry }
-    val images =
-        ingredientsViewState.ingredientImages.filter { i -> i?.ingredientId.toString() == backStackEntry }
-    val variants =
-        ingredientsViewState.variants.filter { i -> i?.ingredientId.toString() == backStackEntry }
+    val ingredient = ingredientsViewState.ingredients.find { i ->
+        i != null && (i.id.toString() == backStackEntry || i.foodDbId == backStackEntry)
+    }
+    val images = if (ingredient != null) {
+        ingredientsViewState.ingredientImages.filter { i ->
+            i != null && (i.ingredientId == ingredient.id || i.ingredientId.toString() == ingredient.foodDbId)
+        }
+    } else emptyList()
+    val variants = if (ingredient != null) {
+        ingredientsViewState.variants.filter { v ->
+            v != null && (v.ingredientId == ingredient.id.toString() || v.ingredientId == ingredient.foodDbId)
+        }
+    } else emptyList()
     val measures = ingredientsViewState.measures
 
     Log.d("TAG", "IngredientDetailScreen: $images")
@@ -185,9 +196,10 @@ fun IngredientDetailScreen(
             if (ingredient != null) {
                 item {
                     Column(modifier = Modifier.padding(8.dp, 0.dp)) {
-                        if (images.isNotEmpty()) {
-                            HeaderImage(images = images)
-                        }
+                        val fallbackImageUrl = if (images.isEmpty() && !ingredient.foodDbId.isNullOrBlank()) {
+                            variants.find { v -> v?.ingredientId == ingredient.foodDbId }?.image
+                        } else null
+                        HeaderImage(images = images, fallbackImageUrl = fallbackImageUrl)
                         IngredientOptionRow(
                             viewModel,
                             ingredientsViewState.shoppingLists,
@@ -284,38 +296,99 @@ fun IngredientOptionRow(
 
 @Composable
 fun IngredientDetails(ingredient: Ingredient) {
+    val context = LocalContext.current
     Column(
         modifier = Modifier.padding(8.dp, 0.dp, 8.dp, 16.dp)
     ) {
-        if ((ingredient.comment != null) and (ingredient.comment?.isNotBlank() == true)) {
-            Text(text = ingredient.comment!!)
-        } else {
-            Column(modifier = Modifier.fillMaxWidth()) {
-                Text(
-                    modifier = Modifier
-                        .padding(8.dp)
-                        .align(Alignment.CenterHorizontally),
-                    text = "No comment given.",
-                    fontStyle = FontStyle.Italic,
-                    color = Color.Gray
+        if (!ingredient.foodDbId.isNullOrBlank()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable {
+                        val url = "https://food.seyone.dev/ingredients/${ingredient.foodDbId}"
+                        val intent = android.content.Intent(
+                            android.content.Intent.ACTION_VIEW,
+                            android.net.Uri.parse(url)
+                        )
+                        context.startActivity(intent)
+                    }
+                    .padding(vertical = 12.dp, horizontal = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Link,
+                    contentDescription = "Food DB Link",
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(20.dp)
                 )
+                Spacer(modifier = Modifier.width(8.dp))
+                Column {
+                    Text(
+                        text = "Food Database ID",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        text = ingredient.foodDbId!!,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                        textDecoration = androidx.compose.ui.text.style.TextDecoration.Underline
+                    )
+                }
             }
+            HorizontalDivider(
+                color = MaterialTheme.colorScheme.outlineVariant,
+                modifier = Modifier.padding(vertical = 8.dp)
+            )
+        }
+
+        Spacer(modifier = Modifier.height(8.dp))
+        Text(
+            text = "Comment",
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.onSurface
+        )
+        Spacer(modifier = Modifier.height(4.dp))
+
+        if ((ingredient.comment != null) and (ingredient.comment?.isNotBlank() == true)) {
+            Text(
+                text = ingredient.comment!!,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        } else {
+            Text(
+                text = "No comment given.",
+                fontStyle = FontStyle.Italic,
+                color = Color.Gray,
+                style = MaterialTheme.typography.bodyMedium
+            )
         }
     }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun HeaderImage(images: List<IngredientImage?>) {
+fun HeaderImage(images: List<IngredientImage?>, fallbackImageUrl: String? = null) {
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .height(240.dp)
     ) {
-        if (images.isEmpty()) {
+        if (images.isEmpty() && fallbackImageUrl.isNullOrBlank()) {
             val image: Painter = painterResource(id = R.drawable.placeholder)
             Image(
                 painter = image,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(240.dp)
+                    .clip(RoundedCornerShape(12.dp))
+            )
+        } else if (images.isEmpty() && !fallbackImageUrl.isNullOrBlank()) {
+            AsyncImage(
+                model = fallbackImageUrl,
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier

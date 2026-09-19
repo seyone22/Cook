@@ -74,50 +74,36 @@ class MoreViewModel(
     fun updateIngredients(context: Context) {
         viewModelScope.launch {
             try {
-                //_moreViewState.value = _moreViewState.value.copy(isLoading = true)
+                // 1️⃣ Get all ingredients from Room
+                val allIngredients = ingredientRepository.getAllIngredients().first().filterNotNull()
+                val ingredientsWithDbId = allIngredients.filter { !it.foodDbId.isNullOrBlank() }
 
-                // 1️⃣ Get all product variants from local DB
-                val allProducts = ingredientProductRepository.getAllIngredientVariants().firstOrNull() ?: emptyList()
-                if (allProducts.isEmpty()) {
-                    Toast.makeText(context, "No product variants found in DB.", Toast.LENGTH_SHORT).show()
+                if (ingredientsWithDbId.isEmpty()) {
+                    Toast.makeText(context, "No ingredients linked to database found.", Toast.LENGTH_SHORT).show()
                     return@launch
                 }
 
-                // 2️⃣ Fetch updated product data in batches
-                val batchSize = 50 // adjust depending on API limits
-                allProducts.chunked(batchSize).forEach { batch ->
-                    val productIds = batch.mapNotNull { it?.uniqueId?.takeIf { id -> id.isNotBlank() } }
-                    val updatedProductsJson = getProducts(client, productIds) // calls POST /api/products
-
-
-                    updatedProductsJson.forEach { prodJson ->
-                        try {
-                            val prodId = prodJson["_id"]?.jsonPrimitive?.contentOrNull ?: return@forEach
-                            val ingredientId = prodJson["ingredient"]?.jsonPrimitive?.contentOrNull ?: return@forEach
-                            val localProduct = batch.firstOrNull { it?.uniqueId.toString() == prodId } ?: return@forEach
-
-                            val updatedProduct = localProduct.copy(
-                                ingredientId = ingredientId,
-                                uniqueId = prodJson["_id"]?.jsonPrimitive?.contentOrNull ?: localProduct.uniqueId,
-                                price = prodJson["price"]?.jsonPrimitive?.doubleOrNull ?: localProduct.price,
-                                currency = prodJson["currency"]?.jsonPrimitive?.contentOrNull ?: localProduct.currency,
-                                quantity = prodJson["quantity"]?.jsonPrimitive?.doubleOrNull ?: localProduct.quantity,
-                                item_unit = prodJson["unit"]?.jsonPrimitive?.contentOrNull ?: localProduct.item_unit,
-                                last_fetched = System.currentTimeMillis().toString(),
-                                image = prodJson["url"]?.jsonPrimitive?.contentOrNull ?: localProduct.image
-                            )
-
-                            Log.d("TAG", "updateIngredients: ${updatedProduct}")
-
-                            ingredientProductRepository.updateIngredientVariant(updatedProduct)
-                        } catch (e: Exception) {
-                            Log.e("UpdateIngredients", "Failed to update product: ${e.localizedMessage}")
-                        } finally {
-                            Toast.makeText(context, "Ingredient data refreshed!", Toast.LENGTH_SHORT).show()
+                var updatedCount = 0
+                ingredientsWithDbId.forEach { ingredient ->
+                    try {
+                        val result = com.seyone22.cook.service.updateIngredient(
+                            ingredient.foodDbId!!,
+                            ingredientRepository,
+                            ingredientProductRepository
+                        )
+                        if (result != null) {
+                            updatedCount++
                         }
+                    } catch (e: Exception) {
+                        Log.e("UpdateIngredients", "Failed to update ingredient ${ingredient.name}: ${e.localizedMessage}")
                     }
                 }
 
+                if (updatedCount > 0) {
+                    Toast.makeText(context, "Refreshed data for $updatedCount ingredients!", Toast.LENGTH_SHORT).show()
+                } else {
+                    Toast.makeText(context, "No ingredient updates found.", Toast.LENGTH_SHORT).show()
+                }
             } catch (e: Exception) {
                 Log.e("UpdateIngredients", "Error updating ingredients: ${e.localizedMessage}")
                 Toast.makeText(context, "Failed to refresh ingredients.", Toast.LENGTH_SHORT).show()

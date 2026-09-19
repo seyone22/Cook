@@ -129,14 +129,17 @@ class RecipeDetailViewModel(
         var cost = 0.0
 
         rData.ingredients.forEach { ri ->
-            if (ri.foodDbId.isNullOrBlank()) {
-                throw Exception("CYKA BLYAT")
+            val foodId = ri.foodDbId
+            val price = if (!foodId.isNullOrBlank()) {
+                ingredientVariantRepository.getCheapestPriceForIngredient(foodId)
+                    .firstOrNull()?.price ?: 0.0
+            } else {
+                0.0
             }
 
-            val price = ingredientVariantRepository.getCheapestPriceForIngredient(ri.foodDbId)
-                .firstOrNull()?.price ?: 0.0
-
-            priceMap[ri.foodDbId] = price
+            if (!foodId.isNullOrBlank()) {
+                priceMap[foodId] = price
+            }
             cost += price
         }
 

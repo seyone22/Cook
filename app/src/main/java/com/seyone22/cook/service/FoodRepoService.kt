@@ -65,7 +65,7 @@ suspend fun matchCanonicalIngredient(
         val bestMatch = results.first().jsonObject
 
         // canonical fields
-        val foodDbId = bestMatch["_id"]?.jsonPrimitive?.contentOrNull
+        val foodDbId = bestMatch["id"]?.jsonPrimitive?.contentOrNull
         val canonicalName = bestMatch["name"]?.jsonPrimitive?.contentOrNull
 
         if (foodDbId.isNullOrBlank() || canonicalName.isNullOrBlank()) {
@@ -230,7 +230,7 @@ suspend fun resolveAndSaveIngredient(
         }
 
         if (searchResult != null) {
-            remoteId = searchResult["_id"]?.jsonPrimitive?.contentOrNull
+            remoteId = searchResult["id"]?.jsonPrimitive?.contentOrNull
             val canonicalName = searchResult["name"]?.jsonPrimitive?.contentOrNull ?: trimmedName
             finalName = canonicalName
 
@@ -458,7 +458,7 @@ suspend fun updateIngredient(
 
         // --- 4️⃣ Fetch related product data ---
         val productIds = productJson?.jsonArray
-            ?.mapNotNull { it.jsonObject["_id"]?.jsonPrimitive?.contentOrNull }
+            ?.mapNotNull { it.jsonObject["id"]?.jsonPrimitive?.contentOrNull }
             ?.filter { it.isNotBlank() }
             .orEmpty()
 
@@ -467,7 +467,7 @@ suspend fun updateIngredient(
 
             // --- 5️⃣ Upsert IngredientProduct entries ---
             for (prod in products) {
-                val uniqueId = prod["_id"]?.jsonPrimitive?.contentOrNull ?: continue
+                val uniqueId = prod["id"]?.jsonPrimitive?.contentOrNull ?: continue
                 val name = prod["name"]?.jsonPrimitive?.contentOrNull ?: continue
                 val price = prod["price"]?.jsonPrimitive?.doubleOrNull ?: 0.0
                 val currency = prod["currency"]?.jsonPrimitive?.contentOrNull ?: ""

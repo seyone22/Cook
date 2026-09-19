@@ -134,7 +134,7 @@ fun RecipeStats(
             icon = Icons.Default.PriceCheck, text = "Rs. ${cost}"
         )
         RecipeStat(
-            icon = Icons.Default.RiceBowl, text = "Serves ${scaleFactor.toInt()}"
+            icon = Icons.Default.RiceBowl, text = "Serves ${(recipe.servingSize * scaleFactor).toInt()}"
         )
     }
 }

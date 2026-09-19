@@ -21,8 +21,7 @@ val destinations = listOf(
     BottomNavigationDestination(
         IngredientsDestination, Icons.Default.ShoppingBasket, Icons.Filled.ShoppingBasket
     ),
-    BottomNavigationDestination(MoreDestination, Icons.Default.MoreHoriz, Icons.Filled.MoreHoriz),
-    BottomNavigationDestination(MealsDestination, Icons.Default.FoodBank, Icons.Filled.FoodBank)
+    BottomNavigationDestination(MoreDestination, Icons.Default.MoreHoriz, Icons.Filled.MoreHoriz)
 )
 
 @Composable
@@ -30,7 +29,7 @@ fun CookNavBar(
     currentActivity: String?, navigateToScreen: (screen: String) -> Unit, visible: Boolean = true
 ) {
     if (visible) {
-        if ((currentActivity == HomeDestination.route) or (currentActivity == IngredientsDestination.route) or (currentActivity == MoreDestination.route) or (currentActivity == MealsDestination.route)) {
+        if ((currentActivity == HomeDestination.route) or (currentActivity == IngredientsDestination.route) or (currentActivity == MoreDestination.route)) {
             NavigationBar {
                 destinations.forEachIndexed { _, pair ->
                     NavigationBarItem(

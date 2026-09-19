@@ -120,7 +120,10 @@ fun CookTopBar(
                 )
             },
             expanded = searchActive,
-            onExpandedChange = { searchActive = it },
+            onExpandedChange = {
+                searchActive = it
+                setOverlayStatus(it)
+            },
             modifier = if (searchActive) {
                 Modifier
                     .padding(0.dp)
@@ -191,6 +194,8 @@ fun CookTopBar(
                             filteredRecipes.forEach {
                                 ListItem(headlineContent = { Text(text = it?.name ?: "") },
                                     modifier = Modifier.clickable {
+                                        searchActive = false
+                                        setOverlayStatus(false)
                                         navController.navigate("${RecipeDetailDestination.route}/${it?.id}")
                                         searchHistory.add(it?.name ?: "")
                                     },
@@ -217,6 +222,8 @@ fun CookTopBar(
                         item {
                             ListItem(headlineContent = { Text(text = "Search the web for $query") },
                                 modifier = Modifier.clickable {
+                                    searchActive = false
+                                    setOverlayStatus(false)
                                     launchBrowser(
                                         context, query + " recipe"
                                     )
@@ -235,9 +242,7 @@ fun CookTopBar(
         )
     }
 
-    if ((currentActivity == IngredientsDestination.route)) {
-        CenterAlignedTopAppBar(title = { Text(text = "All $currentActivity") }, actions = {})
-    }
+
 
     if (currentActivity == MoreDestination.route) {
         CenterAlignedTopAppBar(title = { Text(text = "More") }, actions = {})

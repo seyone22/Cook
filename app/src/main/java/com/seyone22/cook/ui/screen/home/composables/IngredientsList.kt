@@ -92,8 +92,7 @@ fun IngredientsList(
                         )
                     }
 
-                    val safeServes = if (serves == 0) 1 else serves
-                    val rawQuantity = recipeIngredient.quantity / safeServes
+                    val rawQuantity = recipeIngredient.quantity
                     val formattedQtyStr = com.seyone22.cook.helper.MeasurementConverter.formatScaledQuantityOnly(
                         ingredientName = recipeIngredient.name,
                         quantity = rawQuantity,
@@ -137,7 +136,7 @@ fun IngredientsList(
 
                                 Text(
                                     modifier = Modifier.clickable {
-                                        navController.navigate("${IngredientDetailDestination.route}/${recipeIngredient.foodDbId}")
+                                        navController.navigate("${IngredientDetailDestination.route}/${recipeIngredient.ingredientId}")
                                     },
                                     text = recipeIngredient.name,
                                     style = MaterialTheme.typography.bodyLarge.copy(

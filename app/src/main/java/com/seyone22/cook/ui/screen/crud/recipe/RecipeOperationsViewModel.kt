@@ -217,13 +217,16 @@ class RecipeOperationsViewModel(
             }
 
             recipeIngredients.filterNotNull().forEach {
-                val newRecipeIngredient = it.copy(recipeId = recipe.id, foodDbId = "-1")
+                val resolvedIngredient = if (it.foodDbId.isNullOrBlank() || it.foodDbId == "-1") {
+                    val resolved = resolveAndSaveIngredient(
+                        it.toParsedIngredient(), client, ingredientRepository, ingredientProductRepository
+                    )
+                    resolved.copy(recipeId = recipe.id)
+                } else {
+                    it.copy(recipeId = recipe.id)
+                }
 
-                resolveAndSaveIngredient(
-                    newRecipeIngredient.toParsedIngredient(), client, ingredientRepository, ingredientProductRepository
-                )
-
-                recipeIngredientRepository.insertRecipeIngredient(newRecipeIngredient)
+                recipeIngredientRepository.insertRecipeIngredient(resolvedIngredient)
             }
 
             // ✅ Handle tags properly
@@ -315,15 +318,29 @@ class RecipeOperationsViewModel(
                 val recipeIngredientsToDelete =
                     currentRecipeIngredients.filterNotNull().filter { current -> recipeIngredients.none { it != null && it.id == current.id } }
 
-                recipeIngredientsToAdd.forEach { recipeIngredient ->
-                    recipeIngredientRepository.insertRecipeIngredient(recipeIngredient!!)
-                }
-                recipeIngredientsToUpdate.forEach { recipeIngredient ->
-                    recipeIngredientRepository.updateRecipeIngredient(recipeIngredient!!)
-                }
-                recipeIngredientsToDelete.forEach { recipeIngredient ->
-                    recipeIngredientRepository.deleteRecipeIngredient(recipeIngredient)
-                }
+                 recipeIngredientsToAdd.forEach { recipeIngredient ->
+                     val resolved = if (recipeIngredient!!.foodDbId.isNullOrBlank() || recipeIngredient.foodDbId == "-1") {
+                         resolveAndSaveIngredient(
+                             recipeIngredient.toParsedIngredient(), client, ingredientRepository, ingredientProductRepository
+                         ).copy(recipeId = recipe.id)
+                     } else {
+                         recipeIngredient.copy(recipeId = recipe.id)
+                     }
+                     recipeIngredientRepository.insertRecipeIngredient(resolved)
+                 }
+                 recipeIngredientsToUpdate.forEach { recipeIngredient ->
+                     val resolved = if (recipeIngredient!!.foodDbId.isNullOrBlank() || recipeIngredient.foodDbId == "-1") {
+                         resolveAndSaveIngredient(
+                             recipeIngredient.toParsedIngredient(), client, ingredientRepository, ingredientProductRepository
+                         ).copy(recipeId = recipe.id, id = recipeIngredient.id)
+                     } else {
+                         recipeIngredient
+                     }
+                     recipeIngredientRepository.updateRecipeIngredient(resolved)
+                 }
+                 recipeIngredientsToDelete.forEach { recipeIngredient ->
+                     recipeIngredientRepository.deleteRecipeIngredient(recipeIngredient)
+                 }
 
                 // Images operations (Add/Delete) - Match by imagePath to avoid ID mismatch bugs
                 val imagesToDelete = currentImages.filterNotNull().filter { current ->
