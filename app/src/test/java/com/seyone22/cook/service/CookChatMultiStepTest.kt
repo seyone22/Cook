@@ -121,4 +121,43 @@ class CookChatMultiStepTest {
         assertTrue(CookChatWorker.formatClientStepLabel(verifyStep).contains("FoodRepo"))
         assertTrue(CookChatWorker.formatClientStepDoneLabel(dedupeStep).contains("Deduplicated"))
     }
+
+    @Test
+    fun cookChatResponse_decodesPendingToolTurnAndRoundTripsContinuationTurns() {
+        val raw = """
+            {
+              "reply": "Running device steps…",
+              "continueAgentLoop": true,
+              "clientSteps": [
+                { "stepType": "READ_RECIPE", "toolName": "read_saved_recipe", "recipeId": "abc" }
+              ],
+              "pendingToolTurn": {
+                "priorTurns": [],
+                "modelParts": [
+                  { "functionCall": { "name": "read_saved_recipe", "args": { "recipeId": "abc" } } }
+                ],
+                "resolvedServerResponses": []
+              }
+            }
+        """.trimIndent()
+
+        val parsed = json.decodeFromString<CookChatResponse>(raw)
+        assertEquals("read_saved_recipe", parsed.clientSteps.first().toolName)
+        assertEquals(1, parsed.pendingToolTurn?.modelParts?.size)
+
+        val nextReq = CookChatRequest(
+            messages = listOf(CookChatApiMessage(role = "user", text = "Copy my pie recipe")),
+            agentRound = 1,
+            continuationTurns = listOf(
+                CookChatContinuationTurn(
+                    modelParts = parsed.pendingToolTurn!!.modelParts,
+                    functionResponseParts = emptyList()
+                )
+            )
+        )
+        val encoded = json.encodeToString(nextReq)
+        val decodedReq = json.decodeFromString<CookChatRequest>(encoded)
+        assertEquals(1, decodedReq.continuationTurns.size)
+        assertEquals(1, decodedReq.continuationTurns[0].modelParts.size)
+    }
 }

@@ -357,6 +357,46 @@ object CookChatActionExecutor {
     }
 
     /**
+     * Executes device-local steps and returns native Gemini `functionResponse` parts
+     * so multi-round continuations preserve exact `functionCall` -> `functionResponse` pairing.
+     */
+    suspend fun executeClientStepsAsFunctionResponses(
+        container: AppContainer,
+        steps: List<CookChatClientStep>,
+        fallbackRecipeId: String? = null
+    ): List<kotlinx.serialization.json.JsonObject> = withContext(Dispatchers.IO) {
+        steps.map { step ->
+            val toolName = step.toolName?.takeIf { it.isNotBlank() } ?: when (step.stepType) {
+                "READ_RECIPE" -> "read_saved_recipe"
+                "ENRICH_AND_VERIFY_PRICING" -> "enrich_and_verify_recipe_pricing"
+                "DEDUPE_INGREDIENTS" -> "deduplicate_ingredients"
+                else -> step.stepType.lowercase()
+            }
+            val report = executeClientSteps(
+                container = container,
+                steps = listOf(step),
+                fallbackRecipeId = fallbackRecipeId
+            )
+            kotlinx.serialization.json.buildJsonObject {
+                put(
+                    "functionResponse",
+                    kotlinx.serialization.json.buildJsonObject {
+                        put("name", kotlinx.serialization.json.JsonPrimitive(toolName))
+                        put(
+                            "response",
+                            kotlinx.serialization.json.buildJsonObject {
+                                put("ok", kotlinx.serialization.json.JsonPrimitive(true))
+                                put("stepType", kotlinx.serialization.json.JsonPrimitive(step.stepType))
+                                put("report", kotlinx.serialization.json.JsonPrimitive(report))
+                            }
+                        )
+                    }
+                )
+            }
+        }
+    }
+
+    /**
      * Executes device-local multi-step agent actions (reading ungrounded recipes,
      * running FoodRepo enrichment + proportional LKR cost verification, and deduplicating
      * the ingredient library) and returns a structured report for the next LLM round.

@@ -75,6 +75,7 @@ class CookChatWorker(
                 .getString(CookChatViewModel.KEY_COOK_CHAT_API_KEY, null)
 
             val workingMessages = apiMessages.toMutableList()
+            val continuationTurns = mutableListOf<CookChatContinuationTurn>()
             var workingGrounding = grounding
             val accumulatedMemoryLabels = mutableListOf<String>()
             val accumulatedTimers = mutableListOf<com.seyone22.cook.data.model.SuggestedTimer>()
@@ -105,7 +106,8 @@ class CookChatWorker(
                     messages = workingMessages,
                     grounding = workingGrounding,
                     generateTitle = isFirstTurn && round == 0,
-                    agentRound = round
+                    agentRound = round,
+                    continuationTurns = continuationTurns
                 )
 
                 val result = sendRoundWithRetry(
@@ -191,11 +193,40 @@ class CookChatWorker(
                 publishProgress(stepLabels.firstOrNull() ?: "Running device steps...")
 
                 val fallbackRecipeId = resolvedCards.lastOrNull { !it.recipeId.isNullOrBlank() }?.recipeId
-                val stepReport = CookChatActionExecutor.executeClientSteps(
-                    container = container,
-                    steps = response.clientSteps,
-                    fallbackRecipeId = fallbackRecipeId
-                )
+                val pendingTurn = response.pendingToolTurn
+                if (pendingTurn != null) {
+                    val deviceResponses = CookChatActionExecutor.executeClientStepsAsFunctionResponses(
+                        container = container,
+                        steps = response.clientSteps,
+                        fallbackRecipeId = fallbackRecipeId
+                    )
+                    continuationTurns.addAll(pendingTurn.priorTurns)
+                    continuationTurns.add(
+                        CookChatContinuationTurn(
+                            modelParts = pendingTurn.modelParts,
+                            functionResponseParts = pendingTurn.resolvedServerResponses + deviceResponses
+                        )
+                    )
+                } else {
+                    val stepReport = CookChatActionExecutor.executeClientSteps(
+                        container = container,
+                        steps = response.clientSteps,
+                        fallbackRecipeId = fallbackRecipeId
+                    )
+                    val stepSummary = response.clientSteps.joinToString(", ") { it.stepType }
+                    workingMessages.add(
+                        CookChatApiMessage(
+                            role = "model",
+                            text = response.reply.ifBlank { "Executed device steps: $stepSummary" }
+                        )
+                    )
+                    workingMessages.add(
+                        CookChatApiMessage(
+                            role = "user",
+                            text = stepReport.ifBlank { "[DEVICE_TOOL_RESULTS]\nNo output." }
+                        )
+                    )
+                }
 
                 response.clientSteps.forEach { step ->
                     completedProgressSteps.add("✓ ${formatClientStepDoneLabel(step)}")
@@ -208,20 +239,6 @@ class CookChatWorker(
                     recipeScale = 1.0,
                     shoppingListId = currentThread?.groundedShoppingListId,
                     lastUserText = ""
-                )
-
-                val stepSummary = response.clientSteps.joinToString(", ") { it.stepType }
-                workingMessages.add(
-                    CookChatApiMessage(
-                        role = "model",
-                        text = response.reply.ifBlank { "Executed device steps: $stepSummary" }
-                    )
-                )
-                workingMessages.add(
-                    CookChatApiMessage(
-                        role = "user",
-                        text = stepReport.ifBlank { "[DEVICE_TOOL_RESULTS]\nNo output." }
-                    )
                 )
             }
 

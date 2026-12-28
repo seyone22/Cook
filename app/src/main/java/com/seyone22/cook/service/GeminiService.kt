@@ -229,17 +229,32 @@ data class CookChatGroundingPayload(
 )
 
 @Serializable
+data class CookChatContinuationTurn(
+    val modelParts: List<kotlinx.serialization.json.JsonObject> = emptyList(),
+    val functionResponseParts: List<kotlinx.serialization.json.JsonObject> = emptyList()
+)
+
+@Serializable
+data class CookChatPendingToolTurn(
+    val priorTurns: List<CookChatContinuationTurn> = emptyList(),
+    val modelParts: List<kotlinx.serialization.json.JsonObject> = emptyList(),
+    val resolvedServerResponses: List<kotlinx.serialization.json.JsonObject> = emptyList()
+)
+
+@Serializable
 data class CookChatRequest(
     val model: String = "gemini-4-hydrogen",
     val messages: List<CookChatApiMessage>,
     val grounding: CookChatGroundingPayload = CookChatGroundingPayload(),
     val generateTitle: Boolean = false,
-    val agentRound: Int = 0
+    val agentRound: Int = 0,
+    val continuationTurns: List<CookChatContinuationTurn> = emptyList()
 )
 
 @Serializable
 data class CookChatClientStep(
     val stepType: String,
+    val toolName: String? = null,
     val recipeId: String? = null,
     val recipeName: String? = null
 )
@@ -270,5 +285,6 @@ data class CookChatResponse(
     val richCards: List<ChatRichCard> = emptyList(),
     val pendingActions: List<CookChatPendingAction> = emptyList(),
     val continueAgentLoop: Boolean = false,
-    val clientSteps: List<CookChatClientStep> = emptyList()
+    val clientSteps: List<CookChatClientStep> = emptyList(),
+    val pendingToolTurn: CookChatPendingToolTurn? = null
 )
