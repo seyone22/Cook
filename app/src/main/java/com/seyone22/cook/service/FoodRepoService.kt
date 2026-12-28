@@ -594,6 +594,17 @@ data class FoodRepoNutrition(
     val sodiumMg: Double? = null
 )
 
+data class FoodRepoProductCategory(
+    val id: String,
+    val name: String,
+    val count: Int
+)
+
+data class FoodRepoCategorizedProduct(
+    val product: IngredientProduct,
+    val categoryName: String? = null
+)
+
 data class FoodRepoRichDetail(
     val foodDbId: String,
     val name: String,
@@ -613,7 +624,10 @@ data class FoodRepoRichDetail(
     val pairsWith: List<String> = emptyList(),
     val varieties: List<String> = emptyList(),
     val usedIn: List<String> = emptyList(),
-    val products: List<IngredientProduct> = emptyList()
+    val products: List<IngredientProduct> = emptyList(),
+    val categorizedProducts: List<FoodRepoCategorizedProduct> = emptyList(),
+    val productCategories: List<FoodRepoProductCategory> = emptyList(),
+    val resolvedFromLabel: String? = null
 )
 
 private fun cleanIngredientQuery(raw: String): String {
@@ -621,6 +635,30 @@ private fun cleanIngredientQuery(raw: String): String {
         .replace(Regex("\\([^)]*\\)"), " ")
         .replace(Regex("\\s+"), " ")
         .trim()
+}
+
+private fun extractProductImageUrl(p: JsonObject): String? {
+    val direct = p["imageUrl"]?.jsonPrimitive?.contentOrNull
+        ?: p["image"]?.jsonPrimitive?.contentOrNull
+    val fromRaw = if (direct.isNullOrBlank()) {
+        val rawObj = runCatching {
+            when (val r = p["raw"]) {
+                is JsonObject -> r
+                is JsonPrimitive -> r.contentOrNull?.let { Json.parseToJsonElement(it).jsonObject }
+                else -> null
+            }
+        }.getOrNull()
+        rawObj?.get("image")?.jsonPrimitive?.contentOrNull
+            ?: rawObj?.get("imageUrl")?.jsonPrimitive?.contentOrNull
+            ?: rawObj?.get("images")?.jsonArray?.firstOrNull()?.jsonObject?.get("src")?.jsonPrimitive?.contentOrNull
+    } else null
+
+    val candidate = (direct ?: fromRaw)?.trim()?.takeIf { it.isNotBlank() } ?: return null
+    return when {
+        candidate.startsWith("http://") || candidate.startsWith("https://") -> candidate
+        candidate.startsWith("/") -> "https://cargillsonline.com$candidate"
+        else -> null
+    }
 }
 
 private fun normalizeFoodRepoImageUrl(raw: String?): String? {
@@ -701,8 +739,16 @@ suspend fun enrichAndFetchIngredientDetail(
             parameter("includeProducts", true)
             accept(ContentType.Application.Json)
         }
+        val priceRes = runCatching {
+            client.get("https://food.seyone.dev/api/ingredients/$resolvedId/price") {
+                parameter("country", "LK")
+                accept(ContentType.Application.Json)
+            }
+        }.getOrNull()
+
         val root = Json.parseToJsonElement(detailRes.bodyAsText()).jsonObject
         val ingJson = root["ingredient"]?.jsonObject ?: root
+        val priceRoot = priceRes?.let { runCatching { Json.parseToJsonElement(it.bodyAsText()).jsonObject }.getOrNull() }
 
         val canonicalName = ingJson["name"]?.jsonPrimitive?.contentOrNull ?: ingredient.name
 
@@ -762,10 +808,14 @@ suspend fun enrichAndFetchIngredientDetail(
         }
 
         val productsArray = runCatching {
-            root["products"]?.jsonArray ?: ingJson["products"]?.jsonArray
+            priceRoot?.get("products")?.jsonArray
+                ?: root["products"]?.jsonArray
+                ?: ingJson["products"]?.jsonArray
         }.getOrNull()
 
         val parsedProducts = mutableListOf<IngredientProduct>()
+        val categorizedProducts = mutableListOf<FoodRepoCategorizedProduct>()
+
         productsArray?.forEach { el ->
             val p = runCatching { el.jsonObject }.getOrNull() ?: return@forEach
             val uniqueId = p["id"]?.jsonPrimitive?.contentOrNull
@@ -781,8 +831,9 @@ suspend fun enrichAndFetchIngredientDetail(
                 is JsonPrimitive -> s.contentOrNull ?: ""
                 else -> ""
             }
-            // NEVER fall back to webpage `url` as `image`
-            val pImage = normalizeFoodRepoImageUrl(p["image"]?.jsonPrimitive?.contentOrNull) ?: ""
+            val pImage = extractProductImageUrl(p) ?: ""
+            val categoryName = p["childIngredient"]?.jsonObject?.get("name")?.jsonPrimitive?.contentOrNull
+                ?.takeIf { it.isNotBlank() }
 
             val productEntity = IngredientProduct(
                 ingredientId = resolvedId,
@@ -797,6 +848,7 @@ suspend fun enrichAndFetchIngredientDetail(
                 uniqueId = uniqueId
             )
             parsedProducts.add(productEntity)
+            categorizedProducts.add(FoodRepoCategorizedProduct(productEntity, categoryName))
 
             val existing = ingredientProductRepository.getIngredientProductByUniqueId(uniqueId).firstOrNull()
             if (existing != null) {
@@ -804,6 +856,41 @@ suspend fun enrichAndFetchIngredientDetail(
             } else {
                 ingredientProductRepository.insertIngredientVariant(productEntity)
             }
+        }
+
+        val apiCategories = priceRoot?.get("categories")?.jsonArray?.mapNotNull { el ->
+            val c = runCatching { el.jsonObject }.getOrNull() ?: return@mapNotNull null
+            val cid = c["id"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
+            val cname = c["name"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
+            val count = c["count"]?.jsonPrimitive?.contentOrNull?.toIntOrNull() ?: 0
+            FoodRepoProductCategory(cid, cname, count)
+        }.orEmpty()
+
+        val finalCategories = if (apiCategories.isNotEmpty()) {
+            apiCategories
+        } else {
+            val grouped = categorizedProducts
+                .mapNotNull { it.categoryName }
+                .groupingBy { it }
+                .eachCount()
+            if (grouped.size > 1) {
+                listOf(FoodRepoProductCategory("all", "All", parsedProducts.size)) +
+                    grouped.entries.sortedByDescending { it.value }
+                        .map { FoodRepoProductCategory(it.key.lowercase(), it.key, it.value) }
+            } else emptyList()
+        }
+
+        val resolvedFromLabel = priceRoot?.get("resolvedFrom")?.jsonObject?.let { rf ->
+            val rfName = rf["ingredient"]?.jsonPrimitive?.contentOrNull
+            val rfRel = rf["relation"]?.jsonPrimitive?.contentOrNull
+            if (!rfName.isNullOrBlank()) {
+                when (rfRel) {
+                    "derivative" -> "Showing prices from derivative: $rfName"
+                    "parent" -> "Showing prices from parent ingredient: $rfName"
+                    "ancestor" -> "Showing prices from ancestor: $rfName"
+                    else -> "Aggregated across varieties of $rfName"
+                }
+            } else null
         }
 
         // Persist enriched canonical metadata back to local Room Ingredient
@@ -838,7 +925,10 @@ suspend fun enrichAndFetchIngredientDetail(
             pairsWith = pairsWith,
             varieties = varieties,
             usedIn = usedIn,
-            products = parsedProducts
+            products = parsedProducts,
+            categorizedProducts = categorizedProducts,
+            productCategories = finalCategories,
+            resolvedFromLabel = resolvedFromLabel
         )
     }.onFailure { e ->
         Log.e("FoodRepoService", "enrichAndFetchIngredientDetail failed: ${e.localizedMessage}", e)

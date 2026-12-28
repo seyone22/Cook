@@ -285,6 +285,14 @@ fun DataSettingsList(
             }
         )
 
+        SettingsListItem(
+            settingName = "Deduplicate Ingredients",
+            settingSubtext = "Merge duplicate ingredients and clean up pack-size names",
+            action = {
+                viewModel.deduplicateIngredients(context)
+            }
+        )
+
         if (isLoading) {
             CircularProgressIndicator(modifier = Modifier.padding(16.dp))
         }

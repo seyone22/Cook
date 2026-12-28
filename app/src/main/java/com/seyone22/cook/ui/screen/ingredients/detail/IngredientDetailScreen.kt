@@ -3,6 +3,7 @@ package com.seyone22.cook.ui.screen.ingredients.detail
 import android.content.Context
 import android.util.Log
 import android.widget.Toast
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -19,6 +20,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -44,6 +46,7 @@ import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -95,7 +98,9 @@ import com.seyone22.cook.data.model.IngredientProductDetails
 import com.seyone22.cook.data.model.Measure
 import com.seyone22.cook.data.model.ShoppingList
 import com.seyone22.cook.data.model.ShoppingListItem
+import com.seyone22.cook.service.FoodRepoCategorizedProduct
 import com.seyone22.cook.service.FoodRepoNutrition
+import com.seyone22.cook.service.FoodRepoProductCategory
 import com.seyone22.cook.service.FoodRepoRichDetail
 import com.seyone22.cook.ui.AppViewModelProvider
 import com.seyone22.cook.ui.common.dialog.action.DeleteDialogAction
@@ -219,9 +224,10 @@ fun IngredientDetailScreen(
                 }
                 item {
                     Column(modifier = Modifier.padding(horizontal = 16.dp)) {
+                        val displayVariants = if (variants.isNotEmpty()) variants else activeRich?.products.orEmpty()
                         val fallbackImageUrl = ingredient.image.takeIf { it.isNotBlank() }
                             ?: activeRich?.imageUrl
-                            ?: variants.firstOrNull { !it?.image.isNullOrBlank() }?.image
+                            ?: displayVariants.firstOrNull { !it?.image.isNullOrBlank() }?.image
 
                         HeaderImage(
                             images = images,
@@ -245,7 +251,13 @@ fun IngredientDetailScreen(
                 item {
                     Column(modifier = Modifier.padding(horizontal = 16.dp)) {
                         val displayVariants = if (variants.isNotEmpty()) variants else activeRich?.products.orEmpty()
-                        VariantsList(displayVariants, measures)
+                        VariantsList(
+                            list = displayVariants,
+                            measures = measures,
+                            categorizedProducts = activeRich?.categorizedProducts.orEmpty(),
+                            categories = activeRich?.productCategories.orEmpty(),
+                            resolvedFromLabel = activeRich?.resolvedFromLabel
+                        )
                     }
                 }
             }
@@ -513,68 +525,155 @@ fun IngredientDetails(ingredient: Ingredient, rich: FoodRepoRichDetail? = null) 
 
 @Composable
 private fun NutritionFactsCard(nutrition: FoodRepoNutrition) {
-    val rows = buildList {
-        nutrition.caloriesKcal?.let { add("Calories" to "${it.toInt()} kcal") }
-        nutrition.proteinG?.let { add("Protein" to "${String.format(Locale.US, "%.1f", it)} g") }
-        nutrition.fatG?.let { add("Total Fat" to "${String.format(Locale.US, "%.1f", it)} g") }
-        nutrition.carbsG?.let { add("Carbohydrates" to "${String.format(Locale.US, "%.1f", it)} g") }
-        nutrition.fiberG?.let { add("Dietary Fiber" to "${String.format(Locale.US, "%.1f", it)} g") }
-        nutrition.sugarG?.let { add("Sugars" to "${String.format(Locale.US, "%.1f", it)} g") }
-        nutrition.sodiumMg?.let { add("Sodium" to "${it.toInt()} mg") }
-    }
-    if (rows.isEmpty()) return
+    val hasAny = listOf(
+        nutrition.caloriesKcal,
+        nutrition.proteinG,
+        nutrition.fatG,
+        nutrition.carbsG,
+        nutrition.fiberG,
+        nutrition.sugarG,
+        nutrition.sodiumMg
+    ).any { it != null }
+    if (!hasAny) return
 
-    ElevatedCard(
+    fun fmtG(v: Double): String {
+        val s = String.format(Locale.US, "%.2f", v).trimEnd('0').trimEnd('.')
+        return "${s}g"
+    }
+
+    fun dvPct(value: Double?, dailyMax: Double): String? {
+        if (value == null || dailyMax <= 0.0) return null
+        return "${kotlin.math.round((value / dailyMax) * 100.0).toInt()}%"
+    }
+
+    Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.medium,
-        elevation = CardDefaults.elevatedCardElevation(2.dp)
+        shape = RoundedCornerShape(10.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLowest,
+        border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f))
     ) {
-        Column(
-            modifier = Modifier.padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "Nutrition Facts",
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.primary
-                )
-                Text(
-                    text = "Per 100g",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            nutrition.description?.takeIf { it.isNotBlank() }?.let { desc ->
-                Text(
-                    text = desc,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            HorizontalDivider(modifier = Modifier.padding(vertical = 2.dp))
-            rows.forEach { (label, value) ->
+        Column(modifier = Modifier.padding(14.dp)) {
+            Text(
+                text = "Nutrition Facts",
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.ExtraBold,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Text(
+                text = "Serving size: 100g",
+                style = MaterialTheme.typography.bodySmall,
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(Modifier.height(6.dp))
+            HorizontalDivider(thickness = 1.dp, color = MaterialTheme.colorScheme.onSurface)
+
+            nutrition.caloriesKcal?.let { cal ->
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 6.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = label,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        text = "Calories",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
-                        text = value,
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = FontWeight.Medium,
+                        text = "${cal.toInt()}",
+                        style = MaterialTheme.typography.headlineMedium,
+                        fontWeight = FontWeight.ExtraBold,
                         color = MaterialTheme.colorScheme.onSurface
                     )
                 }
             }
+
+            HorizontalDivider(thickness = 6.dp, color = MaterialTheme.colorScheme.onSurface)
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 4.dp),
+                horizontalArrangement = Arrangement.End
+            ) {
+                Text(
+                    text = "% Daily Value*",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            }
+            HorizontalDivider(thickness = 1.dp, color = MaterialTheme.colorScheme.onSurface)
+
+            @Composable
+            fun NutrientRow(
+                label: String,
+                amount: String,
+                dv: String? = null,
+                boldLabel: Boolean = true,
+                indented: Boolean = false
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = if (indented) 16.dp else 0.dp, top = 5.dp, bottom = 5.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = if (boldLabel) FontWeight.Bold else FontWeight.Normal,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = amount,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    if (dv != null) {
+                        Text(
+                            text = dv,
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                }
+                HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
+            }
+
+            nutrition.fatG?.let {
+                NutrientRow("Total Fat", fmtG(it), dvPct(it, 78.0))
+            }
+            nutrition.sodiumMg?.let {
+                NutrientRow("Sodium", "${it.toInt()}mg", dvPct(it, 2300.0))
+            }
+            nutrition.carbsG?.let {
+                NutrientRow("Total Carbohydrate", fmtG(it), dvPct(it, 275.0))
+            }
+            nutrition.fiberG?.let {
+                NutrientRow("Dietary Fiber", fmtG(it), dvPct(it, 28.0), boldLabel = false, indented = true)
+            }
+            nutrition.sugarG?.let {
+                NutrientRow("Total Sugars", fmtG(it), null, boldLabel = false, indented = true)
+            }
+            nutrition.proteinG?.let {
+                NutrientRow("Protein", fmtG(it), dvPct(it, 50.0))
+            }
+
+            HorizontalDivider(thickness = 4.dp, color = MaterialTheme.colorScheme.onSurface)
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = "* The % Daily Value (DV) tells you how much a nutrient in a serving of food contributes to a daily diet. 2,000 calories a day is used for general nutrition advice.",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
     }
 }
@@ -687,7 +786,27 @@ fun HeaderImage(
 }
 
 @Composable
-fun VariantsList(list: List<IngredientProduct?>, measures: List<Measure?>) {
+fun VariantsList(
+    list: List<IngredientProduct?>,
+    measures: List<Measure?>,
+    categorizedProducts: List<FoodRepoCategorizedProduct> = emptyList(),
+    categories: List<FoodRepoProductCategory> = emptyList(),
+    resolvedFromLabel: String? = null
+) {
+    var selectedCategory by remember(categories) { mutableStateOf("All") }
+
+    val itemsWithCategory: List<Pair<IngredientProduct, String?>> = if (categorizedProducts.isNotEmpty()) {
+        categorizedProducts.map { it.product to it.categoryName }
+    } else {
+        list.filterNotNull().map { it to null }
+    }
+
+    val filteredItems = if (selectedCategory == "All") {
+        itemsWithCategory
+    } else {
+        itemsWithCategory.filter { it.second.equals(selectedCategory, ignoreCase = true) }
+    }
+
     Column(modifier = Modifier.padding(top = 8.dp)) {
         Text(
             modifier = Modifier.padding(vertical = 8.dp),
@@ -696,16 +815,57 @@ fun VariantsList(list: List<IngredientProduct?>, measures: List<Measure?>) {
             fontWeight = FontWeight.SemiBold,
             color = MaterialTheme.colorScheme.primary
         )
-        list.forEach { variant ->
-            if (!variant?.productName.isNullOrBlank()) {
-                VariantCard(variant = variant!!, measures = measures)
+
+        if (!resolvedFromLabel.isNullOrBlank()) {
+            Surface(
+                color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.6f),
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 8.dp)
+            ) {
+                Text(
+                    text = resolvedFromLabel,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                )
             }
         }
-        if (list.isEmpty()) {
+
+        if (categories.size > 1) {
+            LazyRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.padding(bottom = 8.dp)
+            ) {
+                items(categories) { cat ->
+                    val isAll = cat.id.equals("all", ignoreCase = true) || cat.name.equals("All", ignoreCase = true)
+                    val isSelected = if (isAll) selectedCategory == "All" else selectedCategory.equals(cat.name, ignoreCase = true)
+                    FilterChip(
+                        selected = isSelected,
+                        onClick = {
+                            selectedCategory = if (isAll || isSelected) "All" else cat.name
+                        },
+                        label = { Text("${cat.name} (${cat.count})") }
+                    )
+                }
+            }
+        }
+
+        filteredItems.forEach { (variant, categoryName) ->
+            if (variant.productName.isNotBlank()) {
+                VariantCard(variant = variant, measures = measures, categoryName = categoryName)
+            }
+        }
+        if (filteredItems.isEmpty()) {
             OutlinedCard(modifier = Modifier.fillMaxWidth()) {
                 Text(
                     modifier = Modifier.padding(16.dp),
-                    text = "No supermarket prices found for this ingredient yet.",
+                    text = if (selectedCategory != "All") {
+                        "No products under \"$selectedCategory\"."
+                    } else {
+                        "No supermarket prices found for this ingredient yet."
+                    },
                     fontStyle = FontStyle.Italic,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     style = MaterialTheme.typography.bodyMedium
@@ -716,7 +876,11 @@ fun VariantsList(list: List<IngredientProduct?>, measures: List<Measure?>) {
 }
 
 @Composable
-fun VariantCard(variant: IngredientProduct, measures: List<Measure?>) {
+fun VariantCard(
+    variant: IngredientProduct,
+    measures: List<Measure?>,
+    categoryName: String? = null
+) {
     OutlinedCard(
         modifier = Modifier
             .fillMaxWidth()
@@ -725,15 +889,24 @@ fun VariantCard(variant: IngredientProduct, measures: List<Measure?>) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(14.dp),
+                .padding(12.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            if (!variant.image.isNullOrBlank()) {
+                AsyncImage(
+                    model = variant.image,
+                    contentDescription = variant.productName,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                )
+            }
             Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .padding(end = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(2.dp)
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(3.dp)
             ) {
                 Text(
                     text = variant.productName,
@@ -755,6 +928,19 @@ fun VariantCard(variant: IngredientProduct, measures: List<Measure?>) {
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                }
+                if (!categoryName.isNullOrBlank()) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.secondaryContainer,
+                        shape = RoundedCornerShape(6.dp)
+                    ) {
+                        Text(
+                            text = categoryName,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                        )
+                    }
                 }
             }
             val priceVal = variant.price ?: 0.0

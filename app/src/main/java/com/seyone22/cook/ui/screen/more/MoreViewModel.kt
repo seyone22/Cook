@@ -13,6 +13,7 @@ import com.seyone22.cook.data.repository.instruction.InstructionRepository
 import com.seyone22.cook.data.repository.recipe.RecipeRepository
 import com.seyone22.cook.data.repository.recipeImage.RecipeImageRepository
 import com.seyone22.cook.data.repository.recipeIngredient.RecipeIngredientRepository
+import com.seyone22.cook.data.repository.shoppingList.ShoppingListRepository
 import com.seyone22.cook.data.repository.tag.TagRepository
 import com.seyone22.cook.helper.RecipeFileHandler
 import com.seyone22.cook.service.RecipeImportService
@@ -38,6 +39,7 @@ class MoreViewModel(
     private val ingredientProductRepository: IngredientVariantRepository,
     private val ingredientRepository: IngredientRepository,
     private val tagRepository: TagRepository,
+    private val shoppingListRepository: ShoppingListRepository,
     private val recipeImportService: RecipeImportService = RecipeImportService() // default instance
 ) : BaseViewModel() {
     private val _moreViewState = MutableStateFlow(ViewState())
@@ -113,8 +115,94 @@ class MoreViewModel(
         }
     }
 
+    fun deduplicateIngredients(context: Context) {
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            try {
+                val allIngredients = ingredientRepository.getAllIngredients().first().filterNotNull()
+                val allRecipeIngredients = recipeIngredientRepository.getAllRecipeIngredients().first().filterNotNull()
+                val allShoppingItems = shoppingListRepository.getAllItems().first().filterNotNull()
 
+                fun canonicalKey(name: String): String = name
+                    .replace(Regex("\\([^)]*\\)"), " ")
+                    .replace(Regex("\\s+"), " ")
+                    .trim()
+                    .lowercase()
 
+                val groups = allIngredients.groupBy { canonicalKey(it.name) }
+                    .filterKeys { it.isNotBlank() }
+
+                var mergedCount = 0
+                for ((_, group) in groups) {
+                    if (group.size <= 1) continue
+
+                    val sorted = group.sortedWith(
+                        compareByDescending<com.seyone22.cook.data.model.Ingredient> { !it.foodDbId.isNullOrBlank() }
+                            .thenByDescending { it.image.isNotBlank() }
+                            .thenByDescending { it.comment.isNotBlank() }
+                            .thenBy { it.name.contains("(") }
+                            .thenBy { it.name.length }
+                    )
+                    val survivor = sorted.first()
+                    val duplicates = sorted.drop(1)
+
+                    // Clean survivor name & merge any missing metadata from duplicates
+                    val cleanerName = group
+                        .map { it.name.replace(Regex("\\([^)]*\\)"), " ").replace(Regex("\\s+"), " ").trim() }
+                        .firstOrNull { it.isNotBlank() } ?: survivor.name
+
+                    val mergedSurvivor = survivor.copy(
+                        name = if (survivor.name.contains("(")) cleanerName else survivor.name,
+                        foodDbId = survivor.foodDbId ?: duplicates.firstNotNullOfOrNull { it.foodDbId?.takeIf { id -> id.isNotBlank() } },
+                        image = survivor.image.ifBlank { duplicates.firstOrNull { it.image.isNotBlank() }?.image.orEmpty() },
+                        comment = survivor.comment.ifBlank { duplicates.firstOrNull { it.comment.isNotBlank() }?.comment.orEmpty() },
+                        dietary_flags = survivor.dietary_flags.ifEmpty { duplicates.firstOrNull { it.dietary_flags.isNotEmpty() }?.dietary_flags.orEmpty() },
+                        flavor_profile = survivor.flavor_profile.ifEmpty { duplicates.firstOrNull { it.flavor_profile.isNotEmpty() }?.flavor_profile.orEmpty() }
+                    )
+                    if (mergedSurvivor != survivor) {
+                        ingredientRepository.updateIngredient(mergedSurvivor)
+                    }
+
+                    val dupIds = duplicates.map { it.id }.toSet()
+
+                    allRecipeIngredients
+                        .filter { it.ingredientId in dupIds }
+                        .forEach { ri ->
+                            recipeIngredientRepository.updateRecipeIngredient(
+                                ri.copy(
+                                    ingredientId = mergedSurvivor.id,
+                                    foodDbId = ri.foodDbId ?: mergedSurvivor.foodDbId
+                                )
+                            )
+                        }
+
+                    allShoppingItems
+                        .filter { it.ingredientId in dupIds }
+                        .forEach { si ->
+                            shoppingListRepository.updateItem(si.copy(ingredientId = mergedSurvivor.id))
+                        }
+
+                    duplicates.forEach { dup ->
+                        ingredientRepository.deleteIngredient(dup)
+                        mergedCount++
+                    }
+                }
+
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                    val msg = if (mergedCount > 0) {
+                        "Merged $mergedCount duplicate ingredient${if (mergedCount == 1) "" else "s"}!"
+                    } else {
+                        "No duplicate ingredients found."
+                    }
+                    Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                }
+            } catch (e: Exception) {
+                Log.e("DeduplicateIngredients", "Error deduplicating ingredients", e)
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                    Toast.makeText(context, "Deduplication failed: ${e.message}", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+    }
 
     override fun onCleared() {
         super.onCleared()

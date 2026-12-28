@@ -84,7 +84,8 @@ object AppViewModelProvider {
                 recipeIngredientRepository = cookApplication().container.recipeIngredientRepository,
                 ingredientRepository = cookApplication().container.ingredientRepository,
                 tagRepository = cookApplication().container.tagRepository,
-                ingredientProductRepository = cookApplication().container.ingredientVariantRepository
+                ingredientProductRepository = cookApplication().container.ingredientVariantRepository,
+                shoppingListRepository = cookApplication().container.shoppingListRepository
             )
         }
         initializer {
