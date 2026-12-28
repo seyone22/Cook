@@ -51,7 +51,7 @@ import kotlinx.coroutines.launch
 
 @Database(
     entities = [Ingredient::class, IngredientProduct::class, IngredientImage::class, RecipeImage::class, Measure::class, MeasureConversion::class, Recipe::class, Instruction::class, InstructionSection::class, RecipeIngredient::class, ShoppingList::class, ShoppingListItem::class, Tag::class, RecipeTag::class, MealEntry::class, MealEntryTagCrossRef::class, MealEntryIngredientCrossRef::class, ChatThread::class, ChatMessage::class, KitchenMemory::class],
-    version = 20,
+    version = 21,
     exportSchema = true
 )
 @TypeConverters(RoomConverters::class)
@@ -89,8 +89,15 @@ abstract class CookDatabase : RoomDatabase() {
                     .addMigrations(MIGRATION_17_18)
                     .addMigrations(MIGRATION_18_19)
                     .addMigrations(MIGRATION_19_20)
+                    .addMigrations(MIGRATION_20_21)
                     .addCallback(CookDatabaseCallback(scope))
                     .build().also { Instance = it }
+            }
+        }
+
+        private val MIGRATION_20_21 = object : Migration(20, 21) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE ingredients ADD COLUMN preferredProductUniqueId TEXT")
             }
         }
 

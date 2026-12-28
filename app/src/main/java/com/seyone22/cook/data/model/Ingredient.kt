@@ -29,6 +29,7 @@ data class Ingredient(
     val currency: String = "",
     val product_unit: String = "",
     val unit_quantity: Double = 0.0,
+    val preferredProductUniqueId: String? = null
 )
 
 data class IngredientDetails(

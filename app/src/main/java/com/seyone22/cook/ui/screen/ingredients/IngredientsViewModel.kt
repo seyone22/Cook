@@ -91,6 +91,15 @@ class IngredientsViewModel(
         }
     }
 
+    fun togglePreferredProduct(ingredient: Ingredient, productUniqueId: String) {
+        if (productUniqueId.isBlank()) return
+        viewModelScope.launch {
+            val next = if (ingredient.preferredProductUniqueId == productUniqueId) null else productUniqueId
+            ingredientRepository.updateIngredient(ingredient.copy(preferredProductUniqueId = next))
+            fetchData()
+        }
+    }
+
     fun updateIngredient(foodDbId: String) {
         viewModelScope.launch {
             com.seyone22.cook.service.updateIngredient(

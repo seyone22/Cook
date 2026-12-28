@@ -139,22 +139,26 @@ class RecipeDetailViewModel(
         var cost = 0.0
 
         rData.ingredients.forEach { ri ->
+            val baseIng = baseById[ri.ingredientId]
             val foodId = ri.foodDbId?.takeIf { it.isNotBlank() }
-                ?: baseById[ri.ingredientId]?.foodDbId?.takeIf { it.isNotBlank() }
-            val cheapest = if (!foodId.isNullOrBlank()) {
+                ?: baseIng?.foodDbId?.takeIf { it.isNotBlank() }
+            val preferredUniqueId = baseIng?.preferredProductUniqueId?.takeIf { it.isNotBlank() }
+            val selectedProduct = preferredUniqueId?.let {
+                ingredientVariantRepository.getIngredientProductByUniqueId(it).firstOrNull()
+            } ?: if (!foodId.isNullOrBlank()) {
                 ingredientVariantRepository.getCheapestPriceForIngredient(foodId).firstOrNull()
             } else {
                 null
             }
 
-            val prodPrice = cheapest?.price ?: 0.0
-            val lineCost = if (cheapest != null && prodPrice > 0.0) {
+            val prodPrice = selectedProduct?.price ?: 0.0
+            val lineCost = if (selectedProduct != null && prodPrice > 0.0) {
                 computeProportionalCost(
                     reqQty = ri.quantity,
                     reqUnit = ri.unit,
                     prodPrice = prodPrice,
-                    prodQty = cheapest.quantity,
-                    prodUnit = cheapest.item_unit
+                    prodQty = selectedProduct.quantity,
+                    prodUnit = selectedProduct.item_unit
                 )
             } else {
                 0.0

@@ -175,7 +175,8 @@ class MoreViewModel(
                         image = survivor.image.ifBlank { duplicates.firstOrNull { it.image.isNotBlank() }?.image.orEmpty() },
                         comment = survivor.comment.ifBlank { duplicates.firstOrNull { it.comment.isNotBlank() }?.comment.orEmpty() },
                         dietary_flags = survivor.dietary_flags.ifEmpty { duplicates.firstOrNull { it.dietary_flags.isNotEmpty() }?.dietary_flags.orEmpty() },
-                        flavor_profile = survivor.flavor_profile.ifEmpty { duplicates.firstOrNull { it.flavor_profile.isNotEmpty() }?.flavor_profile.orEmpty() }
+                        flavor_profile = survivor.flavor_profile.ifEmpty { duplicates.firstOrNull { it.flavor_profile.isNotEmpty() }?.flavor_profile.orEmpty() },
+                        preferredProductUniqueId = survivor.preferredProductUniqueId ?: duplicates.firstNotNullOfOrNull { it.preferredProductUniqueId }
                     )
                     if (mergedSurvivor != survivor) {
                         ingredientRepository.updateIngredient(mergedSurvivor)

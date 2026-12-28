@@ -32,6 +32,8 @@ import androidx.compose.material.icons.filled.AlternateEmail
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Restaurant
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.filled.Tag
 import androidx.compose.material.icons.filled.Link
@@ -256,7 +258,11 @@ fun IngredientDetailScreen(
                             measures = measures,
                             categorizedProducts = activeRich?.categorizedProducts.orEmpty(),
                             categories = activeRich?.productCategories.orEmpty(),
-                            resolvedFromLabel = activeRich?.resolvedFromLabel
+                            resolvedFromLabel = activeRich?.resolvedFromLabel,
+                            preferredProductUniqueId = ingredient.preferredProductUniqueId,
+                            onTogglePreferred = { uniqueId ->
+                                viewModel.togglePreferredProduct(ingredient, uniqueId)
+                            }
                         )
                     }
                 }
@@ -797,7 +803,9 @@ fun VariantsList(
     measures: List<Measure?>,
     categorizedProducts: List<FoodRepoCategorizedProduct> = emptyList(),
     categories: List<FoodRepoProductCategory> = emptyList(),
-    resolvedFromLabel: String? = null
+    resolvedFromLabel: String? = null,
+    preferredProductUniqueId: String? = null,
+    onTogglePreferred: ((String) -> Unit)? = null
 ) {
     var selectedCategory by remember(categories) { mutableStateOf("All") }
 
@@ -807,10 +815,12 @@ fun VariantsList(
         list.filterNotNull().map { it to null }
     }
 
-    val filteredItems = if (selectedCategory == "All") {
+    val filteredItems = (if (selectedCategory == "All") {
         itemsWithCategory
     } else {
         itemsWithCategory.filter { it.second.equals(selectedCategory, ignoreCase = true) }
+    }).sortedByDescending { (prod, _) ->
+        !preferredProductUniqueId.isNullOrBlank() && prod.uniqueId == preferredProductUniqueId
     }
 
     Column(modifier = Modifier.padding(top = 8.dp)) {
@@ -860,7 +870,16 @@ fun VariantsList(
 
         filteredItems.forEach { (variant, categoryName) ->
             if (variant.productName.isNotBlank()) {
-                VariantCard(variant = variant, measures = measures, categoryName = categoryName)
+                val isPreferred = !preferredProductUniqueId.isNullOrBlank() && variant.uniqueId == preferredProductUniqueId
+                VariantCard(
+                    variant = variant,
+                    measures = measures,
+                    categoryName = categoryName,
+                    isPreferred = isPreferred,
+                    onTogglePreferred = if (onTogglePreferred != null && variant.uniqueId.isNotBlank()) {
+                        { onTogglePreferred(variant.uniqueId) }
+                    } else null
+                )
             }
         }
         if (filteredItems.isEmpty()) {
@@ -885,19 +904,26 @@ fun VariantsList(
 fun VariantCard(
     variant: IngredientProduct,
     measures: List<Measure?>,
-    categoryName: String? = null
+    categoryName: String? = null,
+    isPreferred: Boolean = false,
+    onTogglePreferred: (() -> Unit)? = null
 ) {
     OutlinedCard(
         modifier = Modifier
             .fillMaxWidth()
             .padding(bottom = 8.dp),
+        border = if (isPreferred) {
+            BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary)
+        } else {
+            CardDefaults.outlinedCardBorder()
+        }
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(12.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             if (!variant.image.isNullOrBlank()) {
                 AsyncImage(
@@ -958,6 +984,19 @@ fun VariantCard(
                 fontWeight = FontWeight.SemiBold,
                 color = MaterialTheme.colorScheme.primary
             )
+            if (onTogglePreferred != null) {
+                IconButton(
+                    onClick = onTogglePreferred,
+                    modifier = Modifier.size(32.dp)
+                ) {
+                    Icon(
+                        imageVector = if (isPreferred) Icons.Default.Star else Icons.Default.StarBorder,
+                        contentDescription = if (isPreferred) "Preferred product" else "Set as preferred product",
+                        tint = if (isPreferred) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
         }
     }
 }
