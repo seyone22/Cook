@@ -256,7 +256,8 @@ data class CookChatClientStep(
     val stepType: String,
     val toolName: String? = null,
     val recipeId: String? = null,
-    val recipeName: String? = null
+    val recipeName: String? = null,
+    val forceRefresh: Boolean = false
 )
 
 @Serializable

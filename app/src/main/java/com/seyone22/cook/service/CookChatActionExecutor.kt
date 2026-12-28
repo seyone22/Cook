@@ -431,7 +431,7 @@ object CookChatActionExecutor {
                             "ENRICH_AND_VERIFY_PRICING: Recipe not found (recipeId=${targetId ?: "null"}, recipeName=${step.recipeName ?: "null"})"
                         )
                     } else {
-                        sb.appendLine(enrichAndVerifyRecipePricing(container, recipe))
+                        sb.appendLine(enrichAndVerifyRecipePricing(container, recipe, forceRefresh = step.forceRefresh))
                     }
                 }
 
@@ -520,7 +520,8 @@ object CookChatActionExecutor {
 
     private suspend fun enrichAndVerifyRecipePricing(
         container: AppContainer,
-        recipe: Recipe
+        recipe: Recipe,
+        forceRefresh: Boolean = false
     ): String {
         val recipeIngredients = container.recipeIngredientRepository
             .getRecipeIngredientsForRecipe(recipe.id).first().filterNotNull()
@@ -542,12 +543,12 @@ object CookChatActionExecutor {
             }
             val hasValidExistingPrice = existingCheapest != null && (existingCheapest.price ?: 0.0) >= 15.0
 
-            if (baseIng != null && (foodId == null || !hasValidExistingPrice)) {
+            if (baseIng != null && (forceRefresh || foodId == null || !hasValidExistingPrice)) {
                 enrichAndFetchIngredientDetail(
                     ingredient = baseIng,
                     ingredientRepository = container.ingredientRepository,
                     ingredientProductRepository = container.ingredientVariantRepository,
-                    forceRefresh = false
+                    forceRefresh = forceRefresh
                 )
                 val refreshed = container.ingredientRepository.getIngredientById(baseIng.id).firstOrNull()
                 if (refreshed != null) {
