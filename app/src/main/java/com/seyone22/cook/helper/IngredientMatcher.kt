@@ -147,6 +147,16 @@ object IngredientMatcher {
 
         val queries = linkedSetOf<String>()
         val orParts = cleaned.split(Regex("\\s+or\\s+", RegexOption.IGNORE_CASE))
+
+        // If "caster or fine white sugar", prioritize "caster sugar" first!
+        if (orParts.size == 2) {
+            val leftWords = orParts[0].trim().split(Regex("\\s+")).filter { it.isNotBlank() }
+            val rightWords = orParts[1].trim().split(Regex("\\s+")).filter { it.isNotBlank() }
+            if (leftWords.size == 1 && leftWords[0].lowercase() in leadingModifiersForOrMerge && rightWords.isNotEmpty()) {
+                queries.add("${leftWords[0]} ${singularizeToken(rightWords.last())}")
+            }
+        }
+
         for (part in orParts) {
             val p = part.trim()
             if (p.isNotBlank()) {
@@ -154,15 +164,6 @@ object IngredientMatcher {
                 val singularPhrase = p.split(Regex("\\s+"))
                     .joinToString(" ") { singularizeToken(it) }
                 if (singularPhrase.isNotBlank()) queries.add(singularPhrase)
-            }
-        }
-
-        // If "caster or fine white sugar", also add "caster sugar"
-        if (orParts.size == 2) {
-            val leftWords = orParts[0].trim().split(Regex("\\s+")).filter { it.isNotBlank() }
-            val rightWords = orParts[1].trim().split(Regex("\\s+")).filter { it.isNotBlank() }
-            if (leftWords.size == 1 && leftWords[0].lowercase() in leadingModifiersForOrMerge && rightWords.isNotEmpty()) {
-                queries.add("${leftWords[0]} ${singularizeToken(rightWords.last())}")
             }
         }
 

@@ -28,6 +28,8 @@ import com.seyone22.cook.helper.CookBomFileHandler
 import com.seyone22.cook.helper.CookBomUsage
 import com.seyone22.cook.service.fetchAndSaveLivePrices
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -73,6 +75,50 @@ class RecipeDetailViewModel(
     private val recipeId: UUID = UUID.fromString(recipeIdString)
 
     private val _scaleFactor = MutableStateFlow(1.0)
+    private var hasAutoEnriched = false
+
+    init {
+        viewModelScope.launch(Dispatchers.IO) {
+            enrichMissingIngredientsForRecipe()
+        }
+    }
+
+    private suspend fun enrichMissingIngredientsForRecipe() {
+        if (hasAutoEnriched) return
+        val rIngredients = recipeIngredientRepository.getRecipeIngredientsForRecipe(recipeId)
+            .firstOrNull().orEmpty().filterNotNull()
+        if (rIngredients.isEmpty()) return
+        hasAutoEnriched = true
+
+        val jobs = rIngredients.map { ri ->
+            viewModelScope.async(Dispatchers.IO) {
+                val base = ingredientRepository.getIngredientById(ri.ingredientId).firstOrNull() ?: return@async
+                val existingFoodId = ri.foodDbId?.takeIf { it.isNotBlank() }
+                    ?: base.foodDbId?.takeIf { it.isNotBlank() }
+                val hasCachedVariant = existingFoodId != null &&
+                    ingredientVariantRepository.getCheapestPriceForIngredient(existingFoodId).firstOrNull() != null
+
+                if (existingFoodId == null || !hasCachedVariant) {
+                    val enriched = com.seyone22.cook.service.enrichAndFetchIngredientDetail(
+                        ingredient = base,
+                        ingredientRepository = ingredientRepository,
+                        ingredientProductRepository = ingredientVariantRepository,
+                        forceRefresh = false
+                    )
+                    if (enriched != null && ri.foodDbId != enriched.foodDbId) {
+                        recipeIngredientRepository.updateRecipeIngredient(
+                            ri.copy(foodDbId = enriched.foodDbId)
+                        )
+                    }
+                } else if (ri.foodDbId.isNullOrBlank()) {
+                    recipeIngredientRepository.updateRecipeIngredient(
+                        ri.copy(foodDbId = existingFoodId)
+                    )
+                }
+            }
+        }
+        jobs.awaitAll()
+    }
 
     // Helper data class to group first batch of flows
     private data class RecipeData(
