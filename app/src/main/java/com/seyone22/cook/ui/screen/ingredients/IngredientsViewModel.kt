@@ -39,6 +39,7 @@ class IngredientsViewModel(
     private val _isEnriching = MutableStateFlow(false)
     val isEnriching: StateFlow<Boolean> get() = _isEnriching
 
+    private val richCache = mutableMapOf<UUID, FoodRepoRichDetail>()
     private var lastEnrichedId: UUID? = null
 
 
@@ -100,8 +101,16 @@ class IngredientsViewModel(
     }
 
     fun loadFoodRepoDetail(ingredient: Ingredient, forceRefresh: Boolean = false) {
-        if (!forceRefresh && lastEnrichedId == ingredient.id && _richDetail.value != null) return
+        if (!forceRefresh) {
+            richCache[ingredient.id]?.let { cached ->
+                _richDetail.value = cached
+                lastEnrichedId = ingredient.id
+                return
+            }
+            if (lastEnrichedId == ingredient.id && _isEnriching.value) return
+        }
         lastEnrichedId = ingredient.id
+        _richDetail.value = richCache[ingredient.id]
         viewModelScope.launch {
             _isEnriching.value = true
             try {
@@ -111,7 +120,10 @@ class IngredientsViewModel(
                     ingredientProductRepository = ingredientVariantRepository
                 )
                 if (detail != null) {
-                    _richDetail.value = detail
+                    richCache[ingredient.id] = detail
+                    if (lastEnrichedId == ingredient.id) {
+                        _richDetail.value = detail
+                    }
                     fetchData()
                 }
             } finally {

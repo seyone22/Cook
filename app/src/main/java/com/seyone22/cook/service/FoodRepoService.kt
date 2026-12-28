@@ -96,12 +96,13 @@ suspend fun matchCanonicalIngredient(
             } ?: productObjs.firstOrNull()
         }
 
-        // extract product fields safely
+        // extract product fields safely (NEVER use webpage `url` as `image`)
         val productPrice = chosenProduct?.get("price")?.jsonPrimitive?.doubleOrNull ?: 0.0
         val productCurrency = chosenProduct?.get("currency")?.jsonPrimitive?.contentOrNull ?: ""
         val productUnit = chosenProduct?.get("unit")?.jsonPrimitive?.contentOrNull ?: ""
         val productQuantity = chosenProduct?.get("quantity")?.jsonPrimitive?.doubleOrNull ?: 0.0
-        val productImage = chosenProduct?.get("url")?.jsonPrimitive?.contentOrNull ?: ""
+        val productImage = chosenProduct?.get("image")?.jsonPrimitive?.contentOrNull
+            ?.takeIf { it.startsWith("http") } ?: ""
         val productSource = chosenProduct?.get("source")?.jsonPrimitive?.contentOrNull ?: ""
         val productName = chosenProduct?.get("name")?.jsonPrimitive?.contentOrNull ?: ""
         val uniqueId = chosenProduct?.get("_id")?.jsonPrimitive?.contentOrNull ?: ""
@@ -542,7 +543,8 @@ suspend fun updateIngredient(
                     else -> ""
                 }
                 val url = prod["url"]?.jsonPrimitive?.contentOrNull
-                val imageUrl = prod["image"]?.jsonPrimitive?.contentOrNull ?: ""
+                val imageUrl = prod["image"]?.jsonPrimitive?.contentOrNull
+                    ?.takeIf { it.startsWith("http") } ?: ""
 
                 if (updatedIngredient.foodDbId === null) {
                     throw Exception("FUUUUUUUUCK")
@@ -558,7 +560,7 @@ suspend fun updateIngredient(
                     currency = currency,
                     quantity = quantity,
                     last_fetched = "",
-                    image = imageUrl.ifBlank { url ?: "" },
+                    image = imageUrl,
                     uniqueId = uniqueId
                 )
 
@@ -614,24 +616,83 @@ data class FoodRepoRichDetail(
     val products: List<IngredientProduct> = emptyList()
 )
 
+private fun cleanIngredientQuery(raw: String): String {
+    return raw
+        .replace(Regex("\\([^)]*\\)"), " ")
+        .replace(Regex("\\s+"), " ")
+        .trim()
+}
+
+private fun normalizeFoodRepoImageUrl(raw: String?): String? {
+    val trimmed = raw?.trim()?.takeIf { it.isNotBlank() } ?: return null
+    return when {
+        trimmed.startsWith("http://") || trimmed.startsWith("https://") -> trimmed
+        trimmed.startsWith("/") -> "https://food.seyone.dev$trimmed"
+        else -> null
+    }
+}
+
+private fun isReasonableIngredientMatch(query: String, candidateName: String, aliases: List<String>): Boolean {
+    val cleanQ = query.lowercase().trim()
+    val namesToCheck = (listOf(candidateName) + aliases).map { it.lowercase().trim() }
+    if (namesToCheck.any { it == cleanQ || it.contains(cleanQ) || cleanQ.contains(it) }) return true
+    val qTokens = cleanQ.split(Regex("\\s+")).filter { it.length > 2 }
+    if (qTokens.isEmpty()) return false
+    return namesToCheck.any { cand ->
+        val cTokens = cand.split(Regex("\\s+"))
+        qTokens.any { qt -> cTokens.any { ct -> ct == qt || ct.startsWith(qt) || qt.startsWith(ct) } }
+    }
+}
+
 suspend fun enrichAndFetchIngredientDetail(
     ingredient: Ingredient,
     ingredientRepository: IngredientRepository,
     ingredientProductRepository: IngredientVariantRepository
 ): FoodRepoRichDetail? = withContext(Dispatchers.IO) {
     runCatching {
+        val cleanQuery = cleanIngredientQuery(ingredient.name)
         var resolvedId = ingredient.foodDbId?.takeIf { it.isNotBlank() }
 
-        if (resolvedId == null) {
-            val vecRes = client.get("https://food.seyone.dev/api/ingredients/vector") {
-                parameter("query", ingredient.name)
-                parameter("includeProducts", false)
-                parameter("limit", 1)
+        // If we already had a foodDbId, verify it wasn't a bad previous vector match? Keep if valid; otherwise resolve cleanly:
+        if (resolvedId == null && cleanQuery.isNotBlank()) {
+            // 1. Fast lexical search first (avoids slow & fuzzy vector mismatches like nutmeg -> curry powder)
+            val lexRes = client.get("https://food.seyone.dev/api/ingredients") {
+                parameter("query", cleanQuery)
+                parameter("limit", 8)
                 accept(ContentType.Application.Json)
             }
-            val vecRoot = Json.parseToJsonElement(vecRes.bodyAsText()).jsonObject
-            resolvedId = vecRoot["results"]?.jsonArray?.firstOrNull()
-                ?.jsonObject?.get("id")?.jsonPrimitive?.contentOrNull
+            val lexRoot = Json.parseToJsonElement(lexRes.bodyAsText()).jsonObject
+            val lexResults = lexRoot["results"]?.jsonArray.orEmpty().mapNotNull { runCatching { it.jsonObject }.getOrNull() }
+
+            val exactOrBestLex = lexResults.firstOrNull { obj ->
+                val name = obj["name"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                val aliases = obj["aliases"]?.jsonArray?.mapNotNull { it.jsonPrimitive.contentOrNull }.orEmpty()
+                name.equals(cleanQuery, ignoreCase = true) || aliases.any { it.equals(cleanQuery, ignoreCase = true) }
+            } ?: lexResults.firstOrNull { obj ->
+                val name = obj["name"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                val aliases = obj["aliases"]?.jsonArray?.mapNotNull { it.jsonPrimitive.contentOrNull }.orEmpty()
+                isReasonableIngredientMatch(cleanQuery, name, aliases)
+            }
+
+            resolvedId = exactOrBestLex?.get("id")?.jsonPrimitive?.contentOrNull
+
+            // 2. Fall back to vector search only if lexical search had no match, and validate token overlap
+            if (resolvedId == null) {
+                val vecRes = client.get("https://food.seyone.dev/api/ingredients/vector") {
+                    parameter("query", cleanQuery)
+                    parameter("includeProducts", false)
+                    parameter("limit", 3)
+                    accept(ContentType.Application.Json)
+                }
+                val vecRoot = Json.parseToJsonElement(vecRes.bodyAsText()).jsonObject
+                val vecResults = vecRoot["results"]?.jsonArray.orEmpty().mapNotNull { runCatching { it.jsonObject }.getOrNull() }
+                val validVec = vecResults.firstOrNull { obj ->
+                    val name = obj["name"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                    val aliases = obj["aliases"]?.jsonArray?.mapNotNull { it.jsonPrimitive.contentOrNull }.orEmpty()
+                    isReasonableIngredientMatch(cleanQuery, name, aliases)
+                }
+                resolvedId = validVec?.get("id")?.jsonPrimitive?.contentOrNull
+            }
         }
 
         if (resolvedId.isNullOrBlank()) return@runCatching null
@@ -677,10 +738,13 @@ suspend fun enrichAndFetchIngredientDetail(
         val pronunciation = ingJson["pronunciation"]?.jsonPrimitive?.contentOrNull
         val density = ingJson["density"]?.jsonPrimitive?.doubleOrNull
         val imageUrl = when (val imgEl = ingJson["image"]) {
-            is JsonPrimitive -> imgEl.contentOrNull
-            is JsonObject -> imgEl["url"]?.jsonPrimitive?.contentOrNull
+            is JsonPrimitive -> normalizeFoodRepoImageUrl(imgEl.contentOrNull)
+            is JsonObject -> {
+                val isMissing = imgEl["missing"]?.jsonPrimitive?.contentOrNull == "true"
+                if (isMissing) null else normalizeFoodRepoImageUrl(imgEl["url"]?.jsonPrimitive?.contentOrNull)
+            }
             else -> null
-        }?.takeIf { it.isNotBlank() }
+        }
 
         val nutJson = runCatching { ingJson["nutrition"]?.jsonObject }.getOrNull()
         val nutrition = nutJson?.let { n ->
@@ -717,9 +781,8 @@ suspend fun enrichAndFetchIngredientDetail(
                 is JsonPrimitive -> s.contentOrNull ?: ""
                 else -> ""
             }
-            val pImage = p["image"]?.jsonPrimitive?.contentOrNull
-                ?: p["url"]?.jsonPrimitive?.contentOrNull
-                ?: ""
+            // NEVER fall back to webpage `url` as `image`
+            val pImage = normalizeFoodRepoImageUrl(p["image"]?.jsonPrimitive?.contentOrNull) ?: ""
 
             val productEntity = IngredientProduct(
                 ingredientId = resolvedId,

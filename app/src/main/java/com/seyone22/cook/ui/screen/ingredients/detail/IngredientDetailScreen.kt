@@ -587,7 +587,9 @@ fun HeaderImage(
     ingredientName: String = "",
     subtitle: String? = null
 ) {
-    if (images.isEmpty() && fallbackImageUrl.isNullOrBlank()) {
+    var imageLoadFailed by remember(fallbackImageUrl) { mutableStateOf(false) }
+
+    if ((images.isEmpty() && fallbackImageUrl.isNullOrBlank()) || (images.isEmpty() && imageLoadFailed)) {
         val gradient = Brush.linearGradient(
             colors = listOf(
                 MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -651,11 +653,13 @@ fun HeaderImage(
             model = fallbackImageUrl,
             contentDescription = ingredientName,
             contentScale = ContentScale.Crop,
+            onError = { imageLoadFailed = true },
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(top = 6.dp)
                 .height(200.dp)
                 .clip(RoundedCornerShape(16.dp))
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
         )
     } else {
         HorizontalUncontainedCarousel(
@@ -676,6 +680,7 @@ fun HeaderImage(
                     .fillMaxWidth()
                     .height(200.dp)
                     .clip(RoundedCornerShape(16.dp))
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh)
             )
         }
     }

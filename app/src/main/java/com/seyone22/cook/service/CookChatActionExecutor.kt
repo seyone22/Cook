@@ -258,11 +258,18 @@ object CookChatActionExecutor {
                         .filterNotNull().toMutableList()
 
                     action.shoppingItems.forEach { item ->
-                        val ing = allIngredients.find { it.name.equals(item.name, ignoreCase = true) }
-                            ?: Ingredient(id = UUID.randomUUID(), name = item.name).also {
-                                container.ingredientRepository.insertIngredient(it)
-                                allIngredients.add(it)
-                            }
+                        val cleanedName = item.name
+                            .replace(Regex("\\([^)]*\\)"), " ")
+                            .replace(Regex("\\s+"), " ")
+                            .trim()
+                            .ifBlank { item.name.trim() }
+                        val ing = allIngredients.find {
+                            it.name.equals(cleanedName, ignoreCase = true) ||
+                                it.name.equals(item.name, ignoreCase = true)
+                        } ?: Ingredient(id = UUID.randomUUID(), name = cleanedName).also {
+                            container.ingredientRepository.insertIngredient(it)
+                            allIngredients.add(it)
+                        }
                         val unitStr = item.unit.ifBlank { "pcs" }
                         val existingMeasure = allMeasures.find {
                             it.abbreviation.equals(unitStr, ignoreCase = true) ||
