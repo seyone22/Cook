@@ -45,6 +45,15 @@ class MoreViewModel(
     private val _moreViewState = MutableStateFlow(ViewState())
     val moreViewState: StateFlow<ViewState> get() = _moreViewState
 
+    data class BackgroundTaskState(
+        val isRunning: Boolean = false,
+        val label: String = "",
+        val progress: Float? = null
+    )
+
+    private val _taskState = MutableStateFlow(BackgroundTaskState())
+    val taskState: StateFlow<BackgroundTaskState> get() = _taskState
+
     fun fetchTags() {
         viewModelScope.launch {
             val tags = tagRepository.getAllTags().first()
@@ -53,7 +62,9 @@ class MoreViewModel(
     }
 
     fun importRecipe(context: Context, it: Uri) {
+        if (_taskState.value.isRunning) return
         viewModelScope.launch {
+            _taskState.value = BackgroundTaskState(isRunning = true, label = "Importing recipe...")
             try {
                 RecipeFileHandler.importRecipe(
                     context,
@@ -69,13 +80,17 @@ class MoreViewModel(
                 //Handle the exception here
                 Toast.makeText(context, "Unable to import: ${e.message}", Toast.LENGTH_SHORT).show()
                 Log.e("ImportError", "Error importing recipe: ", e)
+            } finally {
+                _taskState.value = BackgroundTaskState()
             }
         }
     }
 
     fun updateIngredients(context: Context) {
+        if (_taskState.value.isRunning) return
         viewModelScope.launch {
             try {
+                _taskState.value = BackgroundTaskState(isRunning = true, label = "Loading ingredients...")
                 // 1️⃣ Get all ingredients from Room
                 val allIngredients = ingredientRepository.getAllIngredients().first().filterNotNull()
                 val ingredientsWithDbId = allIngredients.filter { !it.foodDbId.isNullOrBlank() }
@@ -86,7 +101,13 @@ class MoreViewModel(
                 }
 
                 var updatedCount = 0
-                ingredientsWithDbId.forEach { ingredient ->
+                val total = ingredientsWithDbId.size
+                ingredientsWithDbId.forEachIndexed { index, ingredient ->
+                    _taskState.value = BackgroundTaskState(
+                        isRunning = true,
+                        label = "Refreshing ${index + 1}/$total: ${ingredient.name}",
+                        progress = (index + 1f) / total.toFloat()
+                    )
                     try {
                         val result = com.seyone22.cook.service.updateIngredient(
                             ingredient.foodDbId!!,
@@ -110,13 +131,15 @@ class MoreViewModel(
                 Log.e("UpdateIngredients", "Error updating ingredients: ${e.localizedMessage}")
                 Toast.makeText(context, "Failed to refresh ingredients.", Toast.LENGTH_SHORT).show()
             } finally {
-                //_moreViewState.value = _moreViewState.value.copy(isLoading = false)
+                _taskState.value = BackgroundTaskState()
             }
         }
     }
 
     fun deduplicateIngredients(context: Context) {
+        if (_taskState.value.isRunning) return
         viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            _taskState.value = BackgroundTaskState(isRunning = true, label = "Scanning for duplicate ingredients...")
             try {
                 val allIngredients = ingredientRepository.getAllIngredients().first().filterNotNull()
                 val allRecipeIngredients = recipeIngredientRepository.getAllRecipeIngredients().first().filterNotNull()
@@ -201,6 +224,8 @@ class MoreViewModel(
                 kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
                     Toast.makeText(context, "Deduplication failed: ${e.message}", Toast.LENGTH_SHORT).show()
                 }
+            } finally {
+                _taskState.value = BackgroundTaskState()
             }
         }
     }

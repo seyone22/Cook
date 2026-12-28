@@ -252,13 +252,39 @@ fun DataSettingsList(
             }
         }
 
-    var isLoading by remember { mutableStateOf(false) }
+    val taskState by viewModel.taskState.collectAsState()
 
     Column {
+        if (taskState.isRunning) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 10.dp)
+            ) {
+                if (taskState.progress != null) {
+                    androidx.compose.material3.LinearProgressIndicator(
+                        progress = { taskState.progress ?: 0f },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                } else {
+                    androidx.compose.material3.LinearProgressIndicator(
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = taskState.label,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            HorizontalDivider()
+        }
+
         // File import
         SettingsListItem(
             settingName = "Import a recipe", settingSubtext = "Import from .recipe file", action = {
-                filePickerLauncher.launch(arrayOf("*/*"))
+                if (!taskState.isRunning) filePickerLauncher.launch(arrayOf("*/*"))
             })
 
         Spacer(modifier = Modifier.height(8.dp))
@@ -268,20 +294,22 @@ fun DataSettingsList(
             settingName = "Import from URL",
             settingSubtext = "Fetch recipe from a web page",
             action = {
-                viewModel.showDialog(
-                    ImportRecipeUrlDialogAction(
-                        sharedViewModel = sharedViewModel,
-                        navigateToScreen = navigateToScreen,
-                        context = context,
-                        onDismiss = { })
-                )
+                if (!taskState.isRunning) {
+                    viewModel.showDialog(
+                        ImportRecipeUrlDialogAction(
+                            sharedViewModel = sharedViewModel,
+                            navigateToScreen = navigateToScreen,
+                            context = context,
+                            onDismiss = { })
+                    )
+                }
             })
 
         SettingsListItem(
             settingName = "Refresh Ingredient Data",
             settingSubtext = "Fetch latest ingredient data from the database",
             action = {
-                viewModel.updateIngredients(context)
+                if (!taskState.isRunning) viewModel.updateIngredients(context)
             }
         )
 
@@ -289,13 +317,9 @@ fun DataSettingsList(
             settingName = "Deduplicate Ingredients",
             settingSubtext = "Merge duplicate ingredients and clean up pack-size names",
             action = {
-                viewModel.deduplicateIngredients(context)
+                if (!taskState.isRunning) viewModel.deduplicateIngredients(context)
             }
         )
-
-        if (isLoading) {
-            CircularProgressIndicator(modifier = Modifier.padding(16.dp))
-        }
     }
 }
 
