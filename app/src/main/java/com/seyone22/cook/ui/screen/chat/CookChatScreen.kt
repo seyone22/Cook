@@ -373,7 +373,7 @@ fun CookChatScreen(
                                 )
                                 Spacer(Modifier.width(6.dp))
                                 Text(
-                                    text = if (uiState.selectedModel.contains("pro")) "Pro" else "Flash",
+                                    text = "Hydrogen",
                                     style = MaterialTheme.typography.labelMedium,
                                     color = MaterialTheme.colorScheme.primary
                                 )
@@ -388,16 +388,9 @@ fun CookChatScreen(
                                 onDismissRequest = { showModelMenu = false }
                             ) {
                                 DropdownMenuItem(
-                                    text = { Text("Gemini 2.5 Flash (Fast)") },
+                                    text = { Text("Gemini 4 Hydrogen") },
                                     onClick = {
-                                        viewModel.setModel("gemini-2.5-flash")
-                                        showModelMenu = false
-                                    }
-                                )
-                                DropdownMenuItem(
-                                    text = { Text("Gemini 2.5 Pro (Deep Reasoning)") },
-                                    onClick = {
-                                        viewModel.setModel("gemini-2.5-pro")
+                                        viewModel.setModel("gemini-4-hydrogen")
                                         showModelMenu = false
                                     }
                                 )

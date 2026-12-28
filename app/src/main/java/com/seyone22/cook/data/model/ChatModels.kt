@@ -13,7 +13,7 @@ data class ChatThread(
     val groundedRecipeId: String? = null,
     val groundedRecipeScale: Double = 1.0,
     val groundedShoppingListId: Long? = null,
-    val modelName: String = "gemini-2.5-flash",
+    val modelName: String = "gemini-4-hydrogen",
     val createdAt: String = "",
     val updatedAt: String = ""
 )

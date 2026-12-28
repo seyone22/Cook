@@ -57,7 +57,7 @@ data class CookChatUiState(
     val allShoppingLists: List<ShoppingList> = emptyList(),
     val groundedRecipe: Recipe? = null,
     val groundedShoppingList: ShoppingList? = null,
-    val selectedModel: String = "gemini-2.5-flash",
+    val selectedModel: String = "gemini-4-hydrogen",
     val isSending: Boolean = false,
     val errorMessage: String? = null
 )
@@ -77,7 +77,7 @@ class CookChatViewModel(
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
 
     private val _activeThreadId = MutableStateFlow<Long?>(null)
-    private val _selectedModel = MutableStateFlow("gemini-2.5-flash")
+    private val _selectedModel = MutableStateFlow("gemini-4-hydrogen")
     private val _pendingRecipeId = MutableStateFlow<String?>(null)
     private val _pendingRecipeScale = MutableStateFlow(1.0)
     private val _pendingShoppingListId = MutableStateFlow<Long?>(null)

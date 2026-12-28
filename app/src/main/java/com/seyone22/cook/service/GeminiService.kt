@@ -211,7 +211,7 @@ data class CookChatGroundingPayload(
 
 @Serializable
 data class CookChatRequest(
-    val model: String = "gemini-2.5-flash",
+    val model: String = "gemini-4-hydrogen",
     val messages: List<CookChatApiMessage>,
     val grounding: CookChatGroundingPayload = CookChatGroundingPayload(),
     val generateTitle: Boolean = false

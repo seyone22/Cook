@@ -15,7 +15,7 @@ import kotlin.time.Duration.Companion.seconds
 
 class OpenAiGeminiClient(
     apiKey: String,
-    private val modelName: String = "gemini-2.5-flash-lite"
+    private val modelName: String = "gemini-4-hydrogen"
 ) : GenerativeAiClient {
 
     private val client: OpenAI = OpenAI(
@@ -30,7 +30,7 @@ class OpenAiGeminiClient(
             val response = client.chatCompletion(
                 requestOptions = RequestOptions(timeout = Timeout(socket = 60.seconds)),
                 request = ChatCompletionRequest(
-                    model = ModelId("gemini-2.5-flash"),
+                    model = ModelId(modelName),
                     messages = listOf(
                         ChatMessage(
                             role = ChatRole.User,
