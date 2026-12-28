@@ -120,7 +120,10 @@ fun IngredientsList(
                         conversions = conversions
                     )
 
-                    val price = (ingredientPrices[recipeIngredient.foodDbId] ?: 0.0) * scaleFactor
+                    val basePrice = ingredientPrices[recipeIngredient.id.toString()]
+                        ?: ingredientPrices[recipeIngredient.foodDbId]
+                        ?: 0.0
+                    val price = basePrice * scaleFactor
 
                     Row(
                         modifier = Modifier

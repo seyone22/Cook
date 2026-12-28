@@ -67,6 +67,12 @@ class IngredientMatcherTest {
         )
         assertEquals("caster sugar", IngredientMatcher.canonicalDedupeKey("Caster or fine granulated sugar"))
         assertEquals("caster sugar", IngredientMatcher.canonicalDedupeKey("Caster or fine white sugar"))
+        assertEquals(
+            "unsalted butter",
+            IngredientMatcher.canonicalDedupeKey("Highland or Ambewela unsalted butter (1 × 200 g block)")
+        )
+        assertEquals("egg", IngredientMatcher.canonicalDedupeKey("large eggs"))
+        assertEquals("egg", IngredientMatcher.canonicalDedupeKey("eggs"))
     }
 
     @Test

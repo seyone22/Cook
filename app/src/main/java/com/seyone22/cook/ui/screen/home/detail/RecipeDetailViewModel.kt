@@ -132,24 +132,39 @@ class RecipeDetailViewModel(
         val baseIngredients = rData.ingredients.mapNotNull { ri ->
             ingredientRepository.getIngredientById(ri.ingredientId).firstOrNull()
         }
+        val baseById = baseIngredients.associateBy { it.id }
 
-        // Calculate Cost AND build Price Map
+        // Calculate proportional cost per RecipeIngredient AND build Price Map
         val priceMap = mutableMapOf<String, Double>()
         var cost = 0.0
 
         rData.ingredients.forEach { ri ->
-            val foodId = ri.foodDbId
-            val price = if (!foodId.isNullOrBlank()) {
-                ingredientVariantRepository.getCheapestPriceForIngredient(foodId)
-                    .firstOrNull()?.price ?: 0.0
+            val foodId = ri.foodDbId?.takeIf { it.isNotBlank() }
+                ?: baseById[ri.ingredientId]?.foodDbId?.takeIf { it.isNotBlank() }
+            val cheapest = if (!foodId.isNullOrBlank()) {
+                ingredientVariantRepository.getCheapestPriceForIngredient(foodId).firstOrNull()
+            } else {
+                null
+            }
+
+            val prodPrice = cheapest?.price ?: 0.0
+            val lineCost = if (cheapest != null && prodPrice > 0.0) {
+                computeProportionalCost(
+                    reqQty = ri.quantity,
+                    reqUnit = ri.unit,
+                    prodPrice = prodPrice,
+                    prodQty = cheapest.quantity,
+                    prodUnit = cheapest.item_unit
+                )
             } else {
                 0.0
             }
 
-            if (!foodId.isNullOrBlank()) {
-                priceMap[foodId] = price
+            priceMap[ri.id.toString()] = lineCost
+            if (!foodId.isNullOrBlank() && !priceMap.containsKey(foodId)) {
+                priceMap[foodId] = lineCost
             }
-            cost += price
+            cost += lineCost
         }
 
         RecipeDetailUiState(
@@ -178,8 +193,51 @@ class RecipeDetailViewModel(
     }
 
     fun incrementMakeCounter() {
-        viewModelScope.launch {
+        viewModelScope.launch(Dispatchers.IO) {
             recipeRepository.incrementTimesMade(recipeId)
+        }
+    }
+
+    private fun computeProportionalCost(
+        reqQty: Double,
+        reqUnit: String,
+        prodPrice: Double,
+        prodQty: Double,
+        prodUnit: String?
+    ): Double {
+        if (reqQty <= 0.0 || prodPrice <= 0.0) return 0.0
+        if (prodQty <= 0.0) return 0.0
+
+        fun toBase(qty: Double, unitRaw: String?): Pair<String, Double>? {
+            val u = unitRaw?.trim()?.lowercase()?.removeSuffix("s").orEmpty()
+            return when (u) {
+                "g", "gram" -> "mass" to qty
+                "kg", "kilogram" -> "mass" to qty * 1000.0
+                "mg" -> "mass" to qty * 0.001
+                "oz", "ounce" -> "mass" to qty * 28.3495
+                "lb", "pound" -> "mass" to qty * 453.592
+                "ml", "milliliter", "millilitre" -> "vol" to qty
+                "l", "liter", "litre" -> "vol" to qty * 1000.0
+                "tsp", "teaspoon" -> "vol" to qty * 5.0
+                "tbsp", "tablespoon" -> "vol" to qty * 15.0
+                "cup" -> "vol" to qty * 240.0
+                "pinch" -> "vol" to qty * 0.3
+                "dash" -> "vol" to qty * 0.6
+                "", "pc", "pcs", "piece", "unit", "whole", "large", "medium", "small", "pack" -> "count" to qty
+                else -> null
+            }
+        }
+
+        val reqBase = toBase(reqQty, reqUnit)
+        val prodBase = toBase(prodQty, prodUnit)
+        return when {
+            reqBase != null && prodBase != null && reqBase.first == prodBase.first && prodBase.second > 0.0 -> {
+                (reqBase.second / prodBase.second) * prodPrice
+            }
+            reqUnit.trim().equals(prodUnit?.trim(), ignoreCase = true) && prodQty > 0.0 -> {
+                (reqQty / prodQty) * prodPrice
+            }
+            else -> 0.0
         }
     }
 

@@ -26,6 +26,16 @@ object IngredientMatcher {
         "bread", "cake", "sweetened", "unsweetened", "extra-virgin", "virgin", "pure"
     )
 
+    private val brandPrefixes = setOf(
+        "highland", "ambewela", "pelwatte", "kotmale", "anchor", "nel", "farms",
+        "keells", "cargills", "arpico", "glomark", "md", "kist", "elephant",
+        "house", "motha", "happy", "cow", "lurpak", "kerrygold", "president", "astra"
+    )
+
+    private val sizeGrades = setOf(
+        "large", "medium", "small", "extra-large", "jumbo", "xl"
+    )
+
     private val singularExceptions = setOf(
         "molasses", "couscous", "hummus", "citrus", "asparagus", "watercress",
         "lemongrass", "anise", "swiss", "allspice", "rice", "oats", "grits"
@@ -95,28 +105,36 @@ object IngredientMatcher {
         if (cleaned.isBlank()) return ""
 
         // Handle "A or B" alternatives:
-        // 1. "almond meal or plain unsalted almonds" -> "almond meal"
+        // 1. "highland or ambewela unsalted butter" -> "unsalted butter" (brand or brand + ingredient)
         // 2. "caster or fine white sugar" -> "caster sugar"
+        // 3. "almond meal or plain unsalted almonds" -> "almond meal"
         val orParts = cleaned.split(Regex("\\s+or\\s+"), limit = 2)
         val primary = if (orParts.size == 2) {
             val left = orParts[0].trim()
             val right = orParts[1].trim()
             val leftWords = left.split(Regex("\\s+")).filter { it.isNotBlank() }
             val rightWords = right.split(Regex("\\s+")).filter { it.isNotBlank() }
-            if (leftWords.size == 1 && leftWords[0] in leadingModifiersForOrMerge && rightWords.isNotEmpty()) {
-                "${leftWords[0]} ${rightWords.last()}"
-            } else {
-                left
+            when {
+                leftWords.all { it in brandPrefixes } && rightWords.size >= 2 -> {
+                    rightWords.dropWhile { it in brandPrefixes }.joinToString(" ").ifBlank { right }
+                }
+                leftWords.size == 1 && leftWords[0] in leadingModifiersForOrMerge && rightWords.isNotEmpty() -> {
+                    "${leftWords[0]} ${rightWords.last()}"
+                }
+                else -> left
             }
         } else {
             cleaned
         }
 
-        return primary
+        val tokens = primary
             .replace(Regex("[^a-z0-9\\s-]"), " ")
             .split(Regex("\\s+"))
             .filter { it.isNotBlank() }
-            .joinToString(" ") { singularizeToken(it) }
+            .dropWhile { it in brandPrefixes || it in sizeGrades }
+            .ifEmpty { primary.split(Regex("\\s+")).filter { it.isNotBlank() } }
+
+        return tokens.joinToString(" ") { singularizeToken(it) }
     }
 
     /**

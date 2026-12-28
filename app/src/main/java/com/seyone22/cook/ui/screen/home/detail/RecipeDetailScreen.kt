@@ -384,12 +384,20 @@ fun RecipeDetailScreen(
                             }
                         )
 
-                        // 4. Source Link (if present)
-                        if (!recipe.reference.isNullOrBlank()) {
+                        // 4. Source Link (only if it's a valid http/https URL)
+                        val sourceUrl = recipe.reference?.trim()
+                        if (!sourceUrl.isNullOrBlank() &&
+                            (sourceUrl.startsWith("http://", ignoreCase = true) ||
+                                sourceUrl.startsWith("https://", ignoreCase = true))
+                        ) {
                             AssistChip(
                                 onClick = {
-                                    val urlIntent = Intent(Intent.ACTION_VIEW, Uri.parse(recipe.reference))
-                                    context.startActivity(urlIntent)
+                                    runCatching {
+                                        val urlIntent = Intent(Intent.ACTION_VIEW, Uri.parse(sourceUrl))
+                                        context.startActivity(urlIntent)
+                                    }.onFailure {
+                                        Toast.makeText(context, "Unable to open source link", Toast.LENGTH_SHORT).show()
+                                    }
                                 },
                                 label = { Text("Source") },
                                 leadingIcon = {
