@@ -101,6 +101,7 @@ class GeminiService() {
                 Log.e(TAG, "Cook Chat API Error: ${response.status} - $bodyText")
                 val errMsg = when (response.status.value) {
                     401 -> "Unauthorized (401): ${bodyText.take(200)}"
+                    429 -> "Slow down a bit — rate limit reached. Try again in a minute."
                     else -> "Chat API error (${response.status.value}): ${bodyText.take(200)}"
                 }
                 Result.failure(Exception(errMsg))
