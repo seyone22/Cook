@@ -12,6 +12,8 @@ import com.seyone22.cook.data.repository.ingredientVariant.IngredientVariantRepo
 import com.seyone22.cook.data.repository.measure.MeasureRepository
 import com.seyone22.cook.data.repository.recipeIngredient.RecipeIngredientRepository
 import com.seyone22.cook.data.repository.shoppingList.ShoppingListRepository
+import com.seyone22.cook.service.FoodRepoRichDetail
+import com.seyone22.cook.service.enrichAndFetchIngredientDetail
 import com.seyone22.cook.ui.common.ViewState
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -30,6 +32,14 @@ class IngredientsViewModel(
     // Create a StateFlow to emit the combined data
     private val _ingredientsViewState = MutableStateFlow(ViewState())
     val ingredientsViewState: StateFlow<ViewState> get() = _ingredientsViewState
+
+    private val _richDetail = MutableStateFlow<FoodRepoRichDetail?>(null)
+    val richDetail: StateFlow<FoodRepoRichDetail?> get() = _richDetail
+
+    private val _isEnriching = MutableStateFlow(false)
+    val isEnriching: StateFlow<Boolean> get() = _isEnriching
+
+    private var lastEnrichedId: UUID? = null
 
 
     // Function to fetch both ingredients and images
@@ -85,6 +95,28 @@ class IngredientsViewModel(
             com.seyone22.cook.service.updateIngredient(
                 foodDbId, ingredientRepository, ingredientVariantRepository
             )
+            fetchData()
+        }
+    }
+
+    fun loadFoodRepoDetail(ingredient: Ingredient, forceRefresh: Boolean = false) {
+        if (!forceRefresh && lastEnrichedId == ingredient.id && _richDetail.value != null) return
+        lastEnrichedId = ingredient.id
+        viewModelScope.launch {
+            _isEnriching.value = true
+            try {
+                val detail = enrichAndFetchIngredientDetail(
+                    ingredient = ingredient,
+                    ingredientRepository = ingredientRepository,
+                    ingredientProductRepository = ingredientVariantRepository
+                )
+                if (detail != null) {
+                    _richDetail.value = detail
+                    fetchData()
+                }
+            } finally {
+                _isEnriching.value = false
+            }
         }
     }
 }

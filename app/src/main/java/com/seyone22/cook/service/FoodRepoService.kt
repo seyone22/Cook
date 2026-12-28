@@ -579,3 +579,205 @@ suspend fun updateIngredient(
         Log.e("updateIngredient", "Failed to update ingredient: ${e.localizedMessage}", e)
     }.getOrNull()
 }
+
+data class FoodRepoNutrition(
+    val description: String? = null,
+    val foodCategory: String? = null,
+    val caloriesKcal: Double? = null,
+    val proteinG: Double? = null,
+    val fatG: Double? = null,
+    val carbsG: Double? = null,
+    val fiberG: Double? = null,
+    val sugarG: Double? = null,
+    val sodiumMg: Double? = null
+)
+
+data class FoodRepoRichDetail(
+    val foodDbId: String,
+    val name: String,
+    val aliases: List<String> = emptyList(),
+    val pronunciation: String? = null,
+    val density: Double? = null,
+    val comment: String? = null,
+    val provenance: String? = null,
+    val imageUrl: String? = null,
+    val country: List<String> = emptyList(),
+    val region: List<String> = emptyList(),
+    val cuisine: List<String> = emptyList(),
+    val flavorProfile: List<String> = emptyList(),
+    val dietaryFlags: List<String> = emptyList(),
+    val nutrition: FoodRepoNutrition? = null,
+    val substitutes: List<String> = emptyList(),
+    val pairsWith: List<String> = emptyList(),
+    val varieties: List<String> = emptyList(),
+    val usedIn: List<String> = emptyList(),
+    val products: List<IngredientProduct> = emptyList()
+)
+
+suspend fun enrichAndFetchIngredientDetail(
+    ingredient: Ingredient,
+    ingredientRepository: IngredientRepository,
+    ingredientProductRepository: IngredientVariantRepository
+): FoodRepoRichDetail? = withContext(Dispatchers.IO) {
+    runCatching {
+        var resolvedId = ingredient.foodDbId?.takeIf { it.isNotBlank() }
+
+        if (resolvedId == null) {
+            val vecRes = client.get("https://food.seyone.dev/api/ingredients/vector") {
+                parameter("query", ingredient.name)
+                parameter("includeProducts", false)
+                parameter("limit", 1)
+                accept(ContentType.Application.Json)
+            }
+            val vecRoot = Json.parseToJsonElement(vecRes.bodyAsText()).jsonObject
+            resolvedId = vecRoot["results"]?.jsonArray?.firstOrNull()
+                ?.jsonObject?.get("id")?.jsonPrimitive?.contentOrNull
+        }
+
+        if (resolvedId.isNullOrBlank()) return@runCatching null
+
+        val detailRes = client.get("https://food.seyone.dev/api/ingredients/$resolvedId") {
+            parameter("includeProducts", true)
+            accept(ContentType.Application.Json)
+        }
+        val root = Json.parseToJsonElement(detailRes.bodyAsText()).jsonObject
+        val ingJson = root["ingredient"]?.jsonObject ?: root
+
+        val canonicalName = ingJson["name"]?.jsonPrimitive?.contentOrNull ?: ingredient.name
+
+        fun stringList(vararg keys: String): List<String> {
+            for (k in keys) {
+                val arr = runCatching { ingJson[k]?.jsonArray }.getOrNull()
+                if (arr != null) {
+                    return arr.mapNotNull { el ->
+                        when (el) {
+                            is JsonPrimitive -> el.contentOrNull
+                            is JsonObject -> el["name"]?.jsonPrimitive?.contentOrNull
+                            else -> null
+                        }
+                    }.filter { it.isNotBlank() }
+                }
+            }
+            return emptyList()
+        }
+
+        val aliases = stringList("aliases")
+        val country = stringList("country")
+        val region = stringList("region")
+        val cuisine = stringList("cuisine")
+        val flavorProfile = stringList("flavorProfile", "flavor_profile")
+        val dietaryFlags = stringList("dietaryFlags", "dietary_flags")
+        val substitutes = stringList("substitutes")
+        val pairsWith = stringList("pairsWith")
+        val varieties = stringList("varieties")
+        val usedIn = stringList("usedIn")
+
+        val comment = ingJson["comment"]?.jsonPrimitive?.contentOrNull
+        val provenance = ingJson["provenance"]?.jsonPrimitive?.contentOrNull
+        val pronunciation = ingJson["pronunciation"]?.jsonPrimitive?.contentOrNull
+        val density = ingJson["density"]?.jsonPrimitive?.doubleOrNull
+        val imageUrl = when (val imgEl = ingJson["image"]) {
+            is JsonPrimitive -> imgEl.contentOrNull
+            is JsonObject -> imgEl["url"]?.jsonPrimitive?.contentOrNull
+            else -> null
+        }?.takeIf { it.isNotBlank() }
+
+        val nutJson = runCatching { ingJson["nutrition"]?.jsonObject }.getOrNull()
+        val nutrition = nutJson?.let { n ->
+            FoodRepoNutrition(
+                description = n["description"]?.jsonPrimitive?.contentOrNull,
+                foodCategory = n["foodCategory"]?.jsonPrimitive?.contentOrNull,
+                caloriesKcal = n["caloriesKcal"]?.jsonPrimitive?.doubleOrNull,
+                proteinG = n["proteinG"]?.jsonPrimitive?.doubleOrNull,
+                fatG = n["fatG"]?.jsonPrimitive?.doubleOrNull,
+                carbsG = n["carbsG"]?.jsonPrimitive?.doubleOrNull,
+                fiberG = n["fiberG"]?.jsonPrimitive?.doubleOrNull,
+                sugarG = n["sugarG"]?.jsonPrimitive?.doubleOrNull,
+                sodiumMg = n["sodiumMg"]?.jsonPrimitive?.doubleOrNull
+            )
+        }
+
+        val productsArray = runCatching {
+            root["products"]?.jsonArray ?: ingJson["products"]?.jsonArray
+        }.getOrNull()
+
+        val parsedProducts = mutableListOf<IngredientProduct>()
+        productsArray?.forEach { el ->
+            val p = runCatching { el.jsonObject }.getOrNull() ?: return@forEach
+            val uniqueId = p["id"]?.jsonPrimitive?.contentOrNull
+                ?: p["_id"]?.jsonPrimitive?.contentOrNull
+                ?: return@forEach
+            val pName = p["name"]?.jsonPrimitive?.contentOrNull ?: return@forEach
+            val price = p["price"]?.jsonPrimitive?.doubleOrNull ?: 0.0
+            val currency = p["currency"]?.jsonPrimitive?.contentOrNull ?: "LKR"
+            val quantity = p["quantity"]?.jsonPrimitive?.doubleOrNull ?: 0.0
+            val unit = p["unit"]?.jsonPrimitive?.contentOrNull ?: ""
+            val source = when (val s = p["source"]) {
+                is JsonObject -> s["name"]?.jsonPrimitive?.contentOrNull ?: ""
+                is JsonPrimitive -> s.contentOrNull ?: ""
+                else -> ""
+            }
+            val pImage = p["image"]?.jsonPrimitive?.contentOrNull
+                ?: p["url"]?.jsonPrimitive?.contentOrNull
+                ?: ""
+
+            val productEntity = IngredientProduct(
+                ingredientId = resolvedId,
+                productName = pName,
+                source = source,
+                item_unit = unit,
+                price = price,
+                currency = currency,
+                quantity = quantity,
+                last_fetched = "",
+                image = pImage,
+                uniqueId = uniqueId
+            )
+            parsedProducts.add(productEntity)
+
+            val existing = ingredientProductRepository.getIngredientProductByUniqueId(uniqueId).firstOrNull()
+            if (existing != null) {
+                ingredientProductRepository.updateIngredientVariant(productEntity)
+            } else {
+                ingredientProductRepository.insertIngredientVariant(productEntity)
+            }
+        }
+
+        // Persist enriched canonical metadata back to local Room Ingredient
+        val updatedLocal = ingredient.copy(
+            foodDbId = resolvedId,
+            country = country.ifEmpty { ingredient.country },
+            region = region.ifEmpty { ingredient.region },
+            cuisine = cuisine.ifEmpty { ingredient.cuisine },
+            flavor_profile = flavorProfile.ifEmpty { ingredient.flavor_profile },
+            dietary_flags = dietaryFlags.ifEmpty { ingredient.dietary_flags },
+            comment = comment?.takeIf { it.isNotBlank() } ?: ingredient.comment,
+            image = imageUrl ?: ingredient.image
+        )
+        ingredientRepository.updateIngredient(updatedLocal)
+
+        FoodRepoRichDetail(
+            foodDbId = resolvedId,
+            name = canonicalName,
+            aliases = aliases,
+            pronunciation = pronunciation,
+            density = density,
+            comment = comment,
+            provenance = provenance,
+            imageUrl = imageUrl,
+            country = country,
+            region = region,
+            cuisine = cuisine,
+            flavorProfile = flavorProfile,
+            dietaryFlags = dietaryFlags,
+            nutrition = nutrition,
+            substitutes = substitutes,
+            pairsWith = pairsWith,
+            varieties = varieties,
+            usedIn = usedIn,
+            products = parsedProducts
+        )
+    }.onFailure { e ->
+        Log.e("FoodRepoService", "enrichAndFetchIngredientDetail failed: ${e.localizedMessage}", e)
+    }.getOrNull()
+}
