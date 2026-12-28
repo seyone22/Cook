@@ -33,7 +33,8 @@ object CookChatActionExecutor {
         container: AppContainer,
         recipeId: String?,
         recipeScale: Double,
-        shoppingListId: Long?
+        shoppingListId: Long?,
+        lastUserText: String = ""
     ): CookChatGroundingPayload = withContext(Dispatchers.IO) {
         val allMemories = container.chatRepository.getAllMemories().first()
         val relevantMemories = allMemories.filter {
@@ -46,7 +47,21 @@ object CookChatActionExecutor {
             )
         }
 
-        val apiRecipe = recipeId?.let { rid ->
+        val allSavedRecipes = container.recipeRepository.getAllRecipes().first().filterNotNull()
+
+        // Auto-ground a mentioned saved recipe when no recipe is explicitly grounded
+        val effectiveRecipeId = recipeId?.takeIf { it.isNotBlank() } ?: run {
+            val q = lastUserText.trim().lowercase()
+            if (q.isNotBlank()) {
+                allSavedRecipes.firstOrNull { r ->
+                    val cleanTitle = r.name.replace(Regex("\\([^)]*\\)"), " ")
+                        .replace(Regex("\\s+"), " ").trim().lowercase()
+                    cleanTitle.length >= 3 && (q.contains(cleanTitle) || q.contains(r.name.lowercase()))
+                }?.id?.toString()
+            } else null
+        }
+
+        val apiRecipe = effectiveRecipeId?.let { rid ->
             runCatching { UUID.fromString(rid) }.getOrNull()?.let { uuid ->
                 val recipe = container.recipeRepository.getRecipeById(uuid).first() ?: return@let null
                 val rIngredients = container.recipeIngredientRepository
@@ -96,7 +111,6 @@ object CookChatActionExecutor {
             )
         }
 
-        val allSavedRecipes = container.recipeRepository.getAllRecipes().first().filterNotNull()
         val libraryIndex = if (apiRecipe == null) {
             allSavedRecipes.map { it.name }.take(40)
         } else {

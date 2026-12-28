@@ -65,7 +65,8 @@ class CookChatWorker(
                 container = container,
                 recipeId = currentThread?.groundedRecipeId,
                 recipeScale = currentThread?.groundedRecipeScale ?: 1.0,
-                shoppingListId = currentThread?.groundedShoppingListId
+                shoppingListId = currentThread?.groundedShoppingListId,
+                lastUserText = allMsgs[lastUserIdx].text
             )
 
             val prefsKey = applicationContext

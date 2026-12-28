@@ -150,6 +150,19 @@ object CookChatDestination : NavigationDestination {
     override val routeId = 25
 }
 
+private fun stripMarkdownForTts(raw: String): String {
+    return raw
+        .replace(Regex("```[\\s\\S]*?```"), " ")
+        .replace(Regex("`([^`]*)`"), "$1")
+        .replace(Regex("!\\[([^\\]]*)\\]\\([^)]*\\)"), "$1")
+        .replace(Regex("\\[([^\\]]*)\\]\\([^)]*\\)"), "$1")
+        .replace(Regex("(^|\\n)\\s{0,3}#{1,6}\\s+"), "$1")
+        .replace(Regex("(^|\\n)\\s{0,3}[-*•+]\\s+"), "$1")
+        .replace(Regex("(\\*\\*|__|\\*|_|~~)"), "")
+        .replace(Regex("\\s+"), " ")
+        .trim()
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CookChatScreen(
@@ -1082,7 +1095,7 @@ fun CookChatScreen(
                                         speakingMessageId = null
                                     } else {
                                         tts.stop()
-                                        tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "msg_${msg.id}")
+                                        tts.speak(stripMarkdownForTts(text), TextToSpeech.QUEUE_FLUSH, null, "msg_${msg.id}")
                                         speakingMessageId = msg.id
                                     }
                                 },
