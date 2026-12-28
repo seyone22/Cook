@@ -15,4 +15,5 @@ interface IngredientVariantRepository {
 
     suspend fun getCheapestPriceForIngredient(ingredientId: String): Flow<IngredientProduct?>
     suspend fun getIngredientProductByUniqueId(uniqueId: String): Flow<IngredientProduct?>
+    suspend fun deleteVariantsForIngredient(ingredientId: String)
 }

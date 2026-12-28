@@ -29,4 +29,7 @@ class OfflineIngredientVariantRepository(private val ingredientVariantDao: Ingre
 
     override suspend fun getIngredientProductByUniqueId(uniqueId: String): Flow<IngredientProduct?> =
         ingredientVariantDao.getIngredientProductByUniqueId(uniqueId)
+
+    override suspend fun deleteVariantsForIngredient(ingredientId: String) =
+        ingredientVariantDao.deleteByIngredientId(ingredientId)
 }

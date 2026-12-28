@@ -53,4 +53,7 @@ interface IngredientVariantDao {
 
     @Query("SELECT * FROM ingredient_variants WHERE uniqueId = :uniqueId LIMIT 1")
     fun getIngredientProductByUniqueId(uniqueId: String): Flow<IngredientProduct?>
+
+    @Query("DELETE FROM ingredient_variants WHERE ingredientId = :ingredientId")
+    suspend fun deleteByIngredientId(ingredientId: String)
 }

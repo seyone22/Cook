@@ -390,7 +390,7 @@ suspend fun fetchAndSaveLivePrices(
         val root = Json.parseToJsonElement(text).jsonObject
         val productsArray = root["products"]?.jsonArray ?: return@runCatching 0
 
-        var savedCount = 0
+        val freshProducts = mutableListOf<IngredientProduct>()
         for (element in productsArray) {
             val prod = element as? JsonObject ?: continue
             val uniqueId = prod["id"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() } ?: continue
@@ -411,27 +411,28 @@ suspend fun fetchAndSaveLivePrices(
             val url = prod["url"]?.jsonPrimitive?.contentOrNull ?: ""
             val lastFetched = prod["lastFetched"]?.jsonPrimitive?.contentOrNull ?: ""
 
-            val existing = ingredientProductRepository.getIngredientProductByUniqueId(uniqueId).firstOrNull()
-            val productEntity = IngredientProduct(
-                id = existing?.id ?: 0,
-                ingredientId = foodDbId,
-                productName = name,
-                source = sourceName,
-                item_unit = unit,
-                price = price,
-                currency = currency,
-                quantity = quantity,
-                last_fetched = lastFetched,
-                image = url,
-                uniqueId = uniqueId
+            freshProducts.add(
+                IngredientProduct(
+                    id = 0,
+                    ingredientId = foodDbId,
+                    productName = name,
+                    source = sourceName,
+                    item_unit = unit,
+                    price = price,
+                    currency = currency,
+                    quantity = quantity,
+                    last_fetched = lastFetched,
+                    image = url,
+                    uniqueId = uniqueId
+                )
             )
-            if (existing != null) {
-                ingredientProductRepository.updateIngredientVariant(productEntity)
-            } else {
-                ingredientProductRepository.insertIngredientVariant(productEntity)
-            }
-            savedCount++
         }
+        if (freshProducts.isNotEmpty()) {
+            // Replace cached variants so stale/deleted supermarket entries (e.g. old USD-as-LKR rows) are purged
+            ingredientProductRepository.deleteVariantsForIngredient(foodDbId)
+            freshProducts.forEach { ingredientProductRepository.insertIngredientVariant(it) }
+        }
+        val savedCount = freshProducts.size
         Log.d("FoodRepoService", "fetchAndSaveLivePrices($foodDbId): saved $savedCount products")
         savedCount
     }.onFailure { e ->
@@ -856,12 +857,13 @@ suspend fun enrichAndFetchIngredientDetail(
             )
             parsedProducts.add(productEntity)
             categorizedProducts.add(FoodRepoCategorizedProduct(productEntity, categoryName))
+        }
 
-            val existing = ingredientProductRepository.getIngredientProductByUniqueId(uniqueId).firstOrNull()
-            if (existing != null) {
-                ingredientProductRepository.updateIngredientVariant(productEntity)
-            } else {
-                ingredientProductRepository.insertIngredientVariant(productEntity)
+        if (parsedProducts.isNotEmpty()) {
+            // Replace cached variants for this ingredient so stale/removed entries don't linger
+            ingredientProductRepository.deleteVariantsForIngredient(resolvedId)
+            parsedProducts.forEach { productEntity ->
+                ingredientProductRepository.insertIngredientVariant(productEntity.copy(id = 0))
             }
         }
 

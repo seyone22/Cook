@@ -234,6 +234,9 @@ class CookBomFileHandlerTest {
         override suspend fun deleteIngredientVariant(ingredientProduct: IngredientProduct) {
             variants.value = variants.value.filterNot { it.id == ingredientProduct.id }
         }
+        override suspend fun deleteVariantsForIngredient(ingredientId: String) {
+            variants.value = variants.value.filterNot { it.ingredientId == ingredientId }
+        }
         override suspend fun updateIngredientVariant(ingredientProduct: IngredientProduct) {
             variants.value = variants.value.map { if (it.id == ingredientProduct.id) ingredientProduct else it }
         }
