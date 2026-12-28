@@ -9,10 +9,17 @@ import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.seyone22.cook.data.model.ChatMessage
+import com.seyone22.cook.data.model.ChatRichCard
 import com.seyone22.cook.data.model.ChatThread
+import com.seyone22.cook.data.model.Ingredient
+import com.seyone22.cook.data.model.Instruction
 import com.seyone22.cook.data.model.KitchenMemory
+import com.seyone22.cook.data.model.Measure
+import com.seyone22.cook.data.model.MeasureType
 import com.seyone22.cook.data.model.Recipe
+import com.seyone22.cook.data.model.RecipeIngredient
 import com.seyone22.cook.data.model.ShoppingList
+import com.seyone22.cook.data.model.ShoppingListItem
 import com.seyone22.cook.data.model.SuggestedTimer
 import com.seyone22.cook.data.repository.chat.ChatRepository
 import com.seyone22.cook.data.repository.ingredient.IngredientRepository
@@ -28,7 +35,10 @@ import com.seyone22.cook.service.CookChatApiRecipeIngredient
 import com.seyone22.cook.service.CookChatApiShoppingItem
 import com.seyone22.cook.service.CookChatApiShoppingList
 import com.seyone22.cook.service.CookChatGroundingPayload
+import com.seyone22.cook.service.CookChatLibraryRecipeSummary
+import com.seyone22.cook.service.CookChatPendingAction
 import com.seyone22.cook.service.CookChatRequest
+import com.seyone22.cook.service.CookChatShoppingListSummary
 import com.seyone22.cook.service.GeminiService
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -412,6 +422,9 @@ class CookChatViewModel(
                         }
                     }
 
+                    // Execute any pending Recipe / Shopping List CRUD actions and attach resulting IDs to richCards
+                    val resolvedCards = applyPendingActions(response.pendingActions, response.richCards)
+
                     chatRepository.insertMessage(
                         ChatMessage(
                             threadId = threadId,
@@ -420,6 +433,8 @@ class CookChatViewModel(
                             savedMemoriesJson = savedMemoryLabels.takeIf { it.isNotEmpty() }
                                 ?.let { json.encodeToString(it) },
                             suggestedTimersJson = response.suggestedTimers.takeIf { it.isNotEmpty() }
+                                ?.let { json.encodeToString(it) },
+                            richCardsJson = resolvedCards.takeIf { it.isNotEmpty() }
                                 ?.let { json.encodeToString(it) },
                             createdAt = replyTime
                         )
@@ -453,6 +468,216 @@ class CookChatViewModel(
     fun decodeSuggestedTimers(raw: String?): List<SuggestedTimer> {
         if (raw.isNullOrBlank()) return emptyList()
         return runCatching { json.decodeFromString<List<SuggestedTimer>>(raw) }.getOrDefault(emptyList())
+    }
+
+    fun decodeRichCards(raw: String?): List<ChatRichCard> {
+        if (raw.isNullOrBlank()) return emptyList()
+        return runCatching { json.decodeFromString<List<ChatRichCard>>(raw) }.getOrDefault(emptyList())
+    }
+
+    fun toggleRichCardItem(message: ChatMessage, cardIndex: Int, itemIndex: Int) {
+        viewModelScope.launch {
+            val cards = decodeRichCards(message.richCardsJson).toMutableList()
+            val card = cards.getOrNull(cardIndex) ?: return@launch
+            val items = card.items.toMutableList()
+            val item = items.getOrNull(itemIndex) ?: return@launch
+            items[itemIndex] = item.copy(checked = !item.checked)
+            cards[cardIndex] = card.copy(items = items)
+            chatRepository.updateMessage(message.copy(richCardsJson = json.encodeToString(cards)))
+        }
+    }
+
+    fun confirmDeleteAction(message: ChatMessage, cardIndex: Int) {
+        viewModelScope.launch {
+            val cards = decodeRichCards(message.richCardsJson).toMutableList()
+            val card = cards.getOrNull(cardIndex) ?: return@launch
+            withContext(Dispatchers.IO) {
+                card.recipeId?.let { rid ->
+                    runCatching { UUID.fromString(rid) }.getOrNull()?.let { uuid ->
+                        recipeRepository.getRecipeById(uuid).first()?.let { recipe ->
+                            recipeRepository.deleteRecipe(recipe)
+                        }
+                    }
+                }
+                card.shoppingListId?.let { lid ->
+                    shoppingListRepository.getShoppingListById(lid).first()?.let { list ->
+                        shoppingListRepository.deleteList(list)
+                    }
+                }
+            }
+            cards[cardIndex] = card.copy(actionStatus = "DELETED")
+            chatRepository.updateMessage(message.copy(richCardsJson = json.encodeToString(cards)))
+        }
+    }
+
+    fun cancelDeleteAction(message: ChatMessage, cardIndex: Int) {
+        viewModelScope.launch {
+            val cards = decodeRichCards(message.richCardsJson).toMutableList()
+            val card = cards.getOrNull(cardIndex) ?: return@launch
+            cards[cardIndex] = card.copy(actionStatus = "CANCELLED")
+            chatRepository.updateMessage(message.copy(richCardsJson = json.encodeToString(cards)))
+        }
+    }
+
+    private suspend fun applyPendingActions(
+        actions: List<CookChatPendingAction>,
+        cards: List<ChatRichCard>
+    ): List<ChatRichCard> = withContext(Dispatchers.IO) {
+        if (actions.isEmpty()) return@withContext cards
+        val updatedCards = cards.toMutableList()
+
+        for (action in actions) {
+            when (action.actionType) {
+                "CREATE_RECIPE", "UPDATE_RECIPE" -> {
+                    val existingUuid = action.recipeId?.let { runCatching { UUID.fromString(it) }.getOrNull() }
+                    val existingRecipe = existingUuid?.let { recipeRepository.getRecipeById(it).first() }
+                    val targetUuid = existingRecipe?.id ?: UUID.randomUUID()
+                    val nowInstant = java.time.Instant.now()
+
+                    val recipeObj = if (existingRecipe != null) {
+                        existingRecipe.copy(
+                            name = action.name,
+                            description = action.description ?: existingRecipe.description,
+                            prepTime = action.prepTime,
+                            cookTime = action.cookTime,
+                            servingSize = action.servingSize,
+                            dateModified = nowInstant
+                        )
+                    } else {
+                        Recipe(
+                            id = targetUuid,
+                            name = action.name,
+                            description = action.description,
+                            prepTime = action.prepTime,
+                            cookTime = action.cookTime,
+                            servingSize = action.servingSize,
+                            reference = "Cook AI",
+                            dateCreated = nowInstant,
+                            dateModified = nowInstant,
+                            dateAccessed = nowInstant
+                        )
+                    }
+
+                    if (existingRecipe != null) {
+                        recipeRepository.updateRecipe(recipeObj)
+                        recipeIngredientRepository.getRecipeIngredientsForRecipe(targetUuid).first()
+                            .filterNotNull().forEach { recipeIngredientRepository.deleteRecipeIngredient(it) }
+                        instructionRepository.getInstructionsForRecipe(targetUuid).first()
+                            .filterNotNull().forEach { instructionRepository.deleteInstruction(it) }
+                    } else {
+                        recipeRepository.insertRecipe(recipeObj)
+                    }
+
+                    val allIngredients = ingredientRepository.getAllIngredients().first().filterNotNull()
+                    action.ingredients.forEach { ing ->
+                        val ingUuid = allIngredients.find {
+                            it.name.equals(ing.name, ignoreCase = true)
+                        }?.id ?: UUID.randomUUID().also { newId ->
+                            ingredientRepository.insertIngredient(
+                                Ingredient(id = newId, name = ing.name)
+                            )
+                        }
+                        recipeIngredientRepository.insertRecipeIngredient(
+                            RecipeIngredient(
+                                recipeId = targetUuid,
+                                ingredientId = ingUuid,
+                                foodDbId = null,
+                                name = ing.name,
+                                quantity = ing.quantity,
+                                unit = ing.unit,
+                                notes = ing.notes,
+                                section = ing.section
+                            )
+                        )
+                    }
+
+                    action.instructions.forEachIndexed { idx, step ->
+                        instructionRepository.insertInstruction(
+                            Instruction(
+                                recipeId = targetUuid,
+                                sectionId = null,
+                                stepNumber = idx + 1,
+                                description = step
+                            )
+                        )
+                    }
+
+                    val cardIdx = updatedCards.indexOfFirst { it.id == action.cardId }
+                    if (cardIdx >= 0) {
+                        updatedCards[cardIdx] = updatedCards[cardIdx].copy(recipeId = targetUuid.toString())
+                    }
+                }
+
+                "CREATE_SHOPPING_LIST", "UPDATE_SHOPPING_LIST" -> {
+                    val nowStr = java.time.LocalDateTime.now().toString()
+                    val existingList = action.shoppingListId?.let {
+                        shoppingListRepository.getShoppingListById(it).first()
+                    }
+                    val targetListId = if (existingList != null) {
+                        shoppingListRepository.updateList(
+                            existingList.copy(name = action.name, dateModified = nowStr)
+                        )
+                        if (action.mode != "append") {
+                            shoppingListRepository.getItemsForList(existingList.id).first()
+                                .filterNotNull().forEach { shoppingListRepository.deleteItem(it) }
+                        }
+                        existingList.id
+                    } else {
+                        shoppingListRepository.insertList(
+                            ShoppingList(name = action.name, dateCreated = nowStr, dateModified = nowStr)
+                        )
+                    }
+
+                    val allIngredients = ingredientRepository.getAllIngredients().first().filterNotNull().toMutableList()
+                    val allMeasures = measureRepository.getAllMeasures().first().filterNotNull().toMutableList()
+
+                    action.shoppingItems.forEach { item ->
+                        val ing = allIngredients.find { it.name.equals(item.name, ignoreCase = true) }
+                            ?: Ingredient(id = UUID.randomUUID(), name = item.name).also {
+                                ingredientRepository.insertIngredient(it)
+                                allIngredients.add(it)
+                            }
+                        val unitStr = item.unit.ifBlank { "pcs" }
+                        val existingMeasure = allMeasures.find {
+                            it.abbreviation.equals(unitStr, ignoreCase = true) ||
+                                it.name.equals(unitStr, ignoreCase = true)
+                        }
+                        val measureId = existingMeasure?.id ?: run {
+                            val newMeasure = Measure(
+                                name = unitStr,
+                                abbreviation = unitStr,
+                                type = MeasureType.COUNT.name
+                            )
+                            measureRepository.insertMeasure(newMeasure)
+                            val refreshed = measureRepository.getAllMeasures().first().filterNotNull()
+                            allMeasures.clear()
+                            allMeasures.addAll(refreshed)
+                            refreshed.find { it.abbreviation.equals(unitStr, ignoreCase = true) }?.id ?: 1L
+                        }
+
+                        shoppingListRepository.insertItem(
+                            ShoppingListItem(
+                                shoppingListId = targetListId,
+                                ingredientId = ing.id,
+                                quantity = item.quantity,
+                                measureId = measureId,
+                                checked = false,
+                                store = item.store,
+                                packsToBuy = item.packsToBuy,
+                                packPrice = item.packPrice,
+                                currency = if (item.packPrice != null) "LKR" else null
+                            )
+                        )
+                    }
+
+                    val cardIdx = updatedCards.indexOfFirst { it.id == action.cardId }
+                    if (cardIdx >= 0) {
+                        updatedCards[cardIdx] = updatedCards[cardIdx].copy(shoppingListId = targetListId)
+                    }
+                }
+            }
+        }
+        updatedCards
     }
 
     private suspend fun buildGroundingPayload(
@@ -519,17 +744,37 @@ class CookChatViewModel(
             )
         }
 
+        val allSavedRecipes = recipeRepository.getAllRecipes().first().filterNotNull()
         val libraryIndex = if (apiRecipe == null) {
-            recipeRepository.getAllRecipes().first().filterNotNull().map { it.name }.take(40)
+            allSavedRecipes.map { it.name }.take(40)
         } else {
             emptyList()
         }
+        val libraryRecipes = allSavedRecipes.take(40).map {
+            CookChatLibraryRecipeSummary(
+                id = it.id.toString(),
+                name = it.name,
+                servingSize = it.servingSize
+            )
+        }
+        val shoppingLists = shoppingListRepository.getAllShoppingLists().first().filterNotNull()
+            .take(40).map { list ->
+                val count = shoppingListRepository.getItemsForList(list.id).first().filterNotNull().size
+                CookChatShoppingListSummary(
+                    id = list.id,
+                    name = list.name,
+                    itemCount = count,
+                    completed = list.completed
+                )
+            }
 
         CookChatGroundingPayload(
             memories = relevantMemories,
             recipe = apiRecipe,
             shoppingList = apiShoppingList,
-            libraryIndex = libraryIndex
+            libraryIndex = libraryIndex,
+            libraryRecipes = libraryRecipes,
+            shoppingLists = shoppingLists
         )
     }
 

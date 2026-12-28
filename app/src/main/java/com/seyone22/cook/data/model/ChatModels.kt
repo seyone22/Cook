@@ -38,6 +38,7 @@ data class ChatMessage(
     val imageUri: String? = null,
     val savedMemoriesJson: String? = null,
     val suggestedTimersJson: String? = null,
+    val richCardsJson: String? = null,
     val createdAt: String = ""
 )
 
@@ -55,6 +56,44 @@ data class KitchenMemory(
 data class SuggestedTimer(
     val seconds: Int,
     val label: String
+)
+
+@Serializable
+data class RichCardItem(
+    val name: String,
+    val quantity: Double? = null,
+    val unit: String? = null,
+    val section: String? = null,
+    val notes: String? = null,
+    val store: String? = null,
+    val packsToBuy: Int? = null,
+    val packPrice: Double? = null,
+    val checked: Boolean = false
+)
+
+@Serializable
+data class DirectoryEntry(
+    val id: String,
+    val name: String,
+    val meta: String? = null,
+    val kind: String // "recipe" or "shopping_list"
+)
+
+@Serializable
+data class ChatRichCard(
+    val id: String,
+    val type: String, // "recipe", "shopping_list", "checklist", "directory", "delete_confirm"
+    val title: String,
+    val subtitle: String? = null,
+    val recipeId: String? = null,
+    val shoppingListId: Long? = null,
+    val prepTime: Int? = null,
+    val cookTime: Int? = null,
+    val servingSize: Int? = null,
+    val items: List<RichCardItem> = emptyList(),
+    val steps: List<String> = emptyList(),
+    val directoryEntries: List<DirectoryEntry> = emptyList(),
+    val actionStatus: String? = null
 )
 
 object DefaultKitchenMemories {

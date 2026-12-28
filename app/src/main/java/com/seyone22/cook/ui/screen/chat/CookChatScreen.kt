@@ -114,12 +114,15 @@ import androidx.navigation.NavController
 import coil.compose.AsyncImage
 import com.seyone22.cook.R
 import com.seyone22.cook.data.model.ChatMessage
+import com.seyone22.cook.data.model.ChatRichCard
 import com.seyone22.cook.data.model.Recipe
 import com.seyone22.cook.data.model.ShoppingList
 import com.seyone22.cook.data.model.SuggestedTimer
 import com.seyone22.cook.service.TimerService
 import com.seyone22.cook.ui.AppViewModelProvider
 import com.seyone22.cook.ui.navigation.NavigationDestination
+import com.seyone22.cook.ui.screen.home.detail.RecipeDetailDestination
+import com.seyone22.cook.ui.screen.shoppingList.detail.ShoppingListDetailDestination
 import kotlinx.coroutines.launch
 import java.io.File
 
@@ -798,6 +801,7 @@ fun CookChatScreen(
                                 message = msg,
                                 savedMemories = viewModel.decodeSavedMemories(msg.savedMemoriesJson),
                                 suggestedTimers = viewModel.decodeSuggestedTimers(msg.suggestedTimersJson),
+                                richCards = viewModel.decodeRichCards(msg.richCardsJson),
                                 onCopy = { text ->
                                     val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                                     cm.setPrimaryClip(ClipData.newPlainText("Cook AI", text))
@@ -806,6 +810,27 @@ fun CookChatScreen(
                                 onStartTimer = { timer ->
                                     TimerService.addTimer(context, timer.seconds.toLong(), timer.label)
                                     Toast.makeText(context, "Started timer: ${timer.label}", Toast.LENGTH_SHORT).show()
+                                },
+                                onToggleRichCardItem = { cardIdx, itemIdx ->
+                                    viewModel.toggleRichCardItem(msg, cardIdx, itemIdx)
+                                },
+                                onOpenRecipe = { rid ->
+                                    navController.navigate("${RecipeDetailDestination.route}/$rid")
+                                },
+                                onOpenShoppingList = { lid ->
+                                    navController.navigate("${ShoppingListDetailDestination.route}/$lid")
+                                },
+                                onGroundRecipe = { rid ->
+                                    viewModel.attachRecipe(rid, 1.0)
+                                },
+                                onGroundShoppingList = { lid ->
+                                    viewModel.attachShoppingList(lid)
+                                },
+                                onConfirmDelete = { cardIdx ->
+                                    viewModel.confirmDeleteAction(msg, cardIdx)
+                                },
+                                onCancelDelete = { cardIdx ->
+                                    viewModel.cancelDeleteAction(msg, cardIdx)
                                 }
                             )
                         }
@@ -838,8 +863,16 @@ private fun ChatMessageBubble(
     message: ChatMessage,
     savedMemories: List<String>,
     suggestedTimers: List<SuggestedTimer>,
+    richCards: List<ChatRichCard>,
     onCopy: (String) -> Unit,
-    onStartTimer: (SuggestedTimer) -> Unit
+    onStartTimer: (SuggestedTimer) -> Unit,
+    onToggleRichCardItem: (Int, Int) -> Unit,
+    onOpenRecipe: (String) -> Unit,
+    onOpenShoppingList: (Long) -> Unit,
+    onGroundRecipe: (String) -> Unit,
+    onGroundShoppingList: (Long) -> Unit,
+    onConfirmDelete: (Int) -> Unit,
+    onCancelDelete: (Int) -> Unit
 ) {
     val isUser = message.role == "user"
     if (isUser) {
@@ -905,6 +938,23 @@ private fun ChatMessageBubble(
 
             // Formatted assistant text (supports **bold** and bullet lines cleanly)
             FormattedAssistantText(message.text)
+
+            // Rich interactive cards (Recipes, Shopping Lists, Checklists, Directory, Delete Confirm)
+            if (richCards.isNotEmpty()) {
+                Spacer(Modifier.height(6.dp))
+                richCards.forEachIndexed { cardIdx, card ->
+                    CookChatRichCardView(
+                        card = card,
+                        onToggleItem = { itemIdx -> onToggleRichCardItem(cardIdx, itemIdx) },
+                        onOpenRecipe = onOpenRecipe,
+                        onOpenShoppingList = onOpenShoppingList,
+                        onGroundRecipe = onGroundRecipe,
+                        onGroundShoppingList = onGroundShoppingList,
+                        onConfirmDelete = { onConfirmDelete(cardIdx) },
+                        onCancelDelete = { onCancelDelete(cardIdx) }
+                    )
+                }
+            }
 
             // Suggested Timer Chips
             if (suggestedTimers.isNotEmpty()) {

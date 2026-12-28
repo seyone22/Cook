@@ -17,6 +17,7 @@ interface ChatRepository {
     suspend fun findLatestThreadForShoppingList(listId: Long): ChatThread?
 
     suspend fun insertMessage(message: ChatMessage): Long
+    suspend fun updateMessage(message: ChatMessage)
     suspend fun clearMessagesForThread(threadId: Long)
     fun getMessagesForThread(threadId: Long): Flow<List<ChatMessage>>
 
@@ -39,6 +40,7 @@ class OfflineChatRepository(private val chatDao: ChatDao) : ChatRepository {
         chatDao.findLatestThreadForShoppingList(listId)
 
     override suspend fun insertMessage(message: ChatMessage): Long = chatDao.insertMessage(message)
+    override suspend fun updateMessage(message: ChatMessage) = chatDao.updateMessage(message)
     override suspend fun clearMessagesForThread(threadId: Long) = chatDao.clearMessagesForThread(threadId)
     override fun getMessagesForThread(threadId: Long): Flow<List<ChatMessage>> =
         chatDao.getMessagesForThread(threadId)

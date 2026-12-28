@@ -3,6 +3,7 @@ package com.seyone22.cook.service
 import android.content.Context
 import android.util.Log
 import com.seyone22.cook.BuildConfig
+import com.seyone22.cook.data.model.ChatRichCard
 import com.seyone22.cook.data.model.RecipeIngredient
 import com.seyone22.cook.data.model.SuggestedTimer
 import com.seyone22.cook.provider.KtorClientProvider
@@ -203,11 +204,28 @@ data class CookChatApiShoppingList(
 )
 
 @Serializable
+data class CookChatLibraryRecipeSummary(
+    val id: String,
+    val name: String,
+    val servingSize: Int? = null
+)
+
+@Serializable
+data class CookChatShoppingListSummary(
+    val id: Long,
+    val name: String,
+    val itemCount: Int? = null,
+    val completed: Boolean = false
+)
+
+@Serializable
 data class CookChatGroundingPayload(
     val memories: List<CookChatApiMemory> = emptyList(),
     val recipe: CookChatApiRecipe? = null,
     val shoppingList: CookChatApiShoppingList? = null,
-    val libraryIndex: List<String> = emptyList()
+    val libraryIndex: List<String> = emptyList(),
+    val libraryRecipes: List<CookChatLibraryRecipeSummary> = emptyList(),
+    val shoppingLists: List<CookChatShoppingListSummary> = emptyList()
 )
 
 @Serializable
@@ -219,9 +237,28 @@ data class CookChatRequest(
 )
 
 @Serializable
+data class CookChatPendingAction(
+    val actionType: String,
+    val cardId: String,
+    val recipeId: String? = null,
+    val shoppingListId: Long? = null,
+    val mode: String? = null,
+    val name: String,
+    val description: String? = null,
+    val prepTime: Int = 15,
+    val cookTime: Int = 30,
+    val servingSize: Int = 4,
+    val ingredients: List<CookChatApiRecipeIngredient> = emptyList(),
+    val instructions: List<String> = emptyList(),
+    val shoppingItems: List<CookChatApiShoppingItem> = emptyList()
+)
+
+@Serializable
 data class CookChatResponse(
     val reply: String,
     val threadTitle: String? = null,
     val newMemories: List<CookChatApiMemory> = emptyList(),
-    val suggestedTimers: List<SuggestedTimer> = emptyList()
+    val suggestedTimers: List<SuggestedTimer> = emptyList(),
+    val richCards: List<ChatRichCard> = emptyList(),
+    val pendingActions: List<CookChatPendingAction> = emptyList()
 )
