@@ -140,48 +140,53 @@ fun IngredientsList(
                             onCheckedChange = { checked.value = !checked.value }
                         )
 
-                        Text(
+                        Row(
                             modifier = Modifier
-                                .weight(10f, fill = false)
-                                .padding(end = 8.dp)
-                                .clickable {
-                                    navController.navigate("${IngredientDetailDestination.route}/${recipeIngredient.ingredientId}")
-                                },
-                            text = recipeIngredient.name,
-                            style = MaterialTheme.typography.bodyLarge.copy(
-                                textDecoration = if (checked.value) TextDecoration.LineThrough else TextDecoration.None
-                            ),
-                            color = if (checked.value) MaterialTheme.colorScheme.onSurfaceVariant.copy(
-                                alpha = 0.5f
+                                .weight(1f),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                modifier = Modifier
+                                    .padding(end = 8.dp)
+                                    .clickable {
+                                        navController.navigate("${IngredientDetailDestination.route}/${recipeIngredient.ingredientId}")
+                                    },
+                                text = recipeIngredient.name,
+                                style = MaterialTheme.typography.bodyLarge.copy(
+                                    textDecoration = if (checked.value) TextDecoration.LineThrough else TextDecoration.None
+                                ),
+                                color = if (checked.value) MaterialTheme.colorScheme.onSurfaceVariant.copy(
+                                    alpha = 0.5f
+                                )
+                                else MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
                             )
-                            else MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
 
-                        val color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.18f)
+                            val color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.18f)
 
-                        Spacer(
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(1.dp)
-                                .drawBehind {
-                                    val strokeWidth = 2f
-                                    val dash = 2f
-                                    val gap = 8f
-                                    val y = 0f
-                                    drawLine(
-                                        color = color,
-                                        start = androidx.compose.ui.geometry.Offset(0f, y),
-                                        end = androidx.compose.ui.geometry.Offset(size.width, y),
-                                        strokeWidth = strokeWidth,
-                                        cap = StrokeCap.Round,
-                                        pathEffect = PathEffect.dashPathEffect(
-                                            floatArrayOf(dash, gap), 0f
+                            Spacer(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(1.dp)
+                                    .drawBehind {
+                                        val strokeWidth = 2f
+                                        val dash = 2f
+                                        val gap = 8f
+                                        val y = 0f
+                                        drawLine(
+                                            color = color,
+                                            start = androidx.compose.ui.geometry.Offset(0f, y),
+                                            end = androidx.compose.ui.geometry.Offset(size.width, y),
+                                            strokeWidth = strokeWidth,
+                                            cap = StrokeCap.Round,
+                                            pathEffect = PathEffect.dashPathEffect(
+                                                floatArrayOf(dash, gap), 0f
+                                            )
                                         )
-                                    )
-                                }
-                        )
+                                    }
+                            )
+                        }
 
                         // Quantity / Price
                         Text(

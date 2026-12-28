@@ -160,4 +160,41 @@ class CookChatMultiStepTest {
         assertEquals(1, decodedReq.continuationTurns.size)
         assertEquals(1, decodedReq.continuationTurns[0].modelParts.size)
     }
+
+    @Test
+    fun computeProportionalCost_handlesEggPackUnitsAndAliases() {
+        // "2 large" eggs against "10s" pack stored as qty=1, unit="pack" @ LKR 550 -> LKR 110
+        val packCost = CookChatActionExecutor.computeProportionalCost(
+            ingredientName = "Eggs",
+            reqQty = 2.0,
+            reqUnit = "large",
+            prodPrice = 550.0,
+            prodQty = 1.0,
+            prodUnit = "pack",
+            productName = "Happy Hen Eggs 10s"
+        )
+        assertEquals(110.0, packCost, 0.01)
+
+        // "2 large" eggs against "1 dozen" @ LKR 600 -> LKR 100
+        val dozenCost = CookChatActionExecutor.computeProportionalCost(
+            ingredientName = "Eggs",
+            reqQty = 2.0,
+            reqUnit = "large",
+            prodPrice = 600.0,
+            prodQty = 1.0,
+            prodUnit = "dozen"
+        )
+        assertEquals(100.0, dozenCost, 0.01)
+
+        // "2 large" eggs against single egg "1 ea" @ LKR 55 -> LKR 110
+        val eachCost = CookChatActionExecutor.computeProportionalCost(
+            ingredientName = "Eggs",
+            reqQty = 2.0,
+            reqUnit = "large",
+            prodPrice = 55.0,
+            prodQty = 1.0,
+            prodUnit = "ea"
+        )
+        assertEquals(110.0, eachCost, 0.01)
+    }
 }

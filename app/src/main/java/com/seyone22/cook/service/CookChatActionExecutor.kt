@@ -628,7 +628,8 @@ object CookChatActionExecutor {
             reqUnit = ri.unit,
             prodPrice = prodPrice,
             prodQty = selectedProduct.quantity,
-            prodUnit = selectedProduct.item_unit
+            prodUnit = selectedProduct.item_unit,
+            productName = selectedProduct.productName
         )
     }
 
@@ -638,9 +639,25 @@ object CookChatActionExecutor {
         reqUnit: String,
         prodPrice: Double,
         prodQty: Double,
-        prodUnit: String?
+        prodUnit: String?,
+        productName: String = ""
     ): Double {
-        if (reqQty <= 0.0 || prodPrice <= 0.0 || prodQty <= 0.0) return 0.0
+        if (reqQty <= 0.0 || prodPrice <= 0.0) return 0.0
+
+        var effectiveProdQty = if (prodQty > 0.0) prodQty else 1.0
+        var effectiveProdUnit = prodUnit?.trim().orEmpty()
+
+        // Handle compound item_unit strings like "10 pcs" or "500g" when prodQty is 1.0
+        if (effectiveProdQty == 1.0 && effectiveProdUnit.isNotBlank()) {
+            val embedded = Regex("""^(\d+(?:\.\d+)?)\s*([a-zA-Z]+)$""").find(effectiveProdUnit)
+            if (embedded != null) {
+                val parsedNum = embedded.groupValues[1].toDoubleOrNull()
+                if (parsedNum != null && parsedNum > 0.0) {
+                    effectiveProdQty = parsedNum
+                    effectiveProdUnit = embedded.groupValues[2]
+                }
+            }
+        }
 
         fun toBase(qty: Double, unitRaw: String?): Pair<String, Double>? {
             val u = unitRaw?.trim()?.lowercase()?.removeSuffix("s").orEmpty()
@@ -657,8 +674,25 @@ object CookChatActionExecutor {
                 "cup" -> "vol" to qty * 240.0
                 "pinch" -> "vol" to qty * 0.3
                 "dash" -> "vol" to qty * 0.6
-                "", "pc", "pcs", "piece", "unit", "whole", "large", "medium", "small", "pack", "clove" -> "count" to qty
+                "doz", "dozen" -> "count" to qty * 12.0
+                "", "pc", "piece", "unit", "whole", "large", "medium", "small",
+                "ea", "each", "no", "egg", "clove", "pack", "pkt", "packet",
+                "box", "tray", "carton", "tin", "can", "jar", "bottle",
+                "bar", "block", "bunch", "head", "sprig", "slice", "sheet", "stick" -> "count" to qty
                 else -> null
+            }
+        }
+
+        // If a count-based product is stored as 1 pack/tray/box, extract e.g. "10s" or "12 pcs" from productName
+        val prodUnitClean = effectiveProdUnit.lowercase().removeSuffix("s")
+        if (effectiveProdQty == 1.0 && productName.isNotBlank() &&
+            prodUnitClean in setOf("", "pack", "pkt", "packet", "tray", "box", "carton", "pc", "unit", "ea", "each")
+        ) {
+            val packMatch = Regex("""\b(\d{1,3})\s*(?:s|pcs|pc|pack|eggs?|count)\b""", RegexOption.IGNORE_CASE)
+                .find(productName)
+            val packCount = packMatch?.groupValues?.get(1)?.toDoubleOrNull()
+            if (packCount != null && packCount > 1.0) {
+                effectiveProdQty = packCount
             }
         }
 
@@ -675,7 +709,7 @@ object CookChatActionExecutor {
         }
 
         val reqBase = toBase(reqQty, reqUnit)
-        val prodBase = toBase(prodQty, prodUnit)
+        val prodBase = toBase(effectiveProdQty, effectiveProdUnit)
         val density = com.seyone22.cook.helper.MeasurementConverter.getDensityFor(ingredientName)
 
         return when {
@@ -694,8 +728,8 @@ object CookChatActionExecutor {
                 val reqGrams = reqBase.second * avgUnitGrams(ingredientName)
                 (reqGrams / prodBase.second) * prodPrice
             }
-            reqUnit.trim().equals(prodUnit?.trim(), ignoreCase = true) && prodQty > 0.0 -> {
-                (reqQty / prodQty) * prodPrice
+            reqUnit.trim().equals(effectiveProdUnit, ignoreCase = true) && effectiveProdQty > 0.0 -> {
+                (reqQty / effectiveProdQty) * prodPrice
             }
             else -> 0.0
         }

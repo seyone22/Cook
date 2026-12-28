@@ -205,7 +205,8 @@ class RecipeDetailViewModel(
                     reqUnit = ri.unit,
                     prodPrice = prodPrice,
                     prodQty = selectedProduct.quantity,
-                    prodUnit = selectedProduct.item_unit
+                    prodUnit = selectedProduct.item_unit,
+                    productName = selectedProduct.productName
                 )
             } else {
                 0.0
