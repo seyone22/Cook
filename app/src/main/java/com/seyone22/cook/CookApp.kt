@@ -1,5 +1,6 @@
 package com.seyone22.cook
 
+import android.net.Uri
 import android.os.Build
 import android.util.Log
 import android.widget.Toast
@@ -33,6 +34,8 @@ import com.seyone22.cook.ui.common.CookFAB
 import com.seyone22.cook.ui.common.CookNavBar
 import com.seyone22.cook.ui.navigation.CookNavHost
 import com.seyone22.cook.ui.screen.crud.recipe.ImportRecipeDestination
+import com.seyone22.cook.ui.screen.shoppingList.ShoppingListViewModel
+import com.seyone22.cook.ui.screen.shoppingList.detail.ShoppingListDetailDestination
 import com.seyone22.cook.ui.common.dialog.GenericDialog
 import com.seyone22.cook.ui.common.dialog.ActiveTimersBottomSheet
 import androidx.compose.animation.animateColor
@@ -53,7 +56,10 @@ fun CookApp(
     navController: NavHostController = rememberNavController(),
     onCameraRequested: () -> Unit,
     sharedViewModel: SharedViewModel = viewModel(factory = AppViewModelProvider.Factory),
+    shoppingListViewModel: ShoppingListViewModel = viewModel(factory = AppViewModelProvider.Factory),
     sharedText: String?,
+    incomingBomUri: Uri? = null,
+    onBomUriConsumed: () -> Unit = {},
 ) {
     val coroutineScope = rememberCoroutineScope()
     val navBackStackEntry by navController.currentBackStackEntryAsState()
@@ -87,6 +93,27 @@ fun CookApp(
                     ).show()
                 }
             }
+        }
+    }
+
+    LaunchedEffect(incomingBomUri) {
+        incomingBomUri?.let { uri ->
+            sharedViewModel.setLoading(true)
+            shoppingListViewModel.importCookBom(
+                context = context,
+                uri = uri,
+                onImported = { listId ->
+                    sharedViewModel.setLoading(false)
+                    onBomUriConsumed()
+                    Toast.makeText(context, "Imported .cookbom shopping list!", Toast.LENGTH_SHORT).show()
+                    navController.navigate("${ShoppingListDetailDestination.route}/$listId")
+                },
+                onError = { msg ->
+                    sharedViewModel.setLoading(false)
+                    onBomUriConsumed()
+                    Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+                }
+            )
         }
     }
 

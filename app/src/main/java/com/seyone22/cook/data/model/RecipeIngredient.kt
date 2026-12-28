@@ -32,7 +32,8 @@ data class RecipeIngredient(
     val name: String,
     val quantity: Double,
     val unit: String,
-    val notes: String?
+    val notes: String?,
+    val section: String? = null
 )
 
 data class RecipeIngredientDetails(
@@ -44,7 +45,8 @@ data class RecipeIngredientDetails(
     val name: String,
     val quantity: String,
     val unit: String,
-    val notes: String?
+    val notes: String?,
+    val section: String? = null
 )
 
 fun RecipeIngredientDetails.toRecipeIngredient(): RecipeIngredient = RecipeIngredient(
@@ -56,7 +58,8 @@ fun RecipeIngredientDetails.toRecipeIngredient(): RecipeIngredient = RecipeIngre
     name = name,
     quantity = quantity.toDoubleOrNull() ?: 0.0,
     unit = unit,
-    notes = notes
+    notes = notes,
+    section = section
 )
 
 fun RecipeIngredient.toRecipeIngredientDetails(): RecipeIngredientDetails = RecipeIngredientDetails(
@@ -68,7 +71,8 @@ fun RecipeIngredient.toRecipeIngredientDetails(): RecipeIngredientDetails = Reci
     name = name,
     quantity = quantity.toString(),
     unit = unit,
-    notes = notes
+    notes = notes,
+    section = section
 )
 
 fun RecipeIngredient.toParsedIngredient(): ParsedIngredient = ParsedIngredient(

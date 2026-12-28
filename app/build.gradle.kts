@@ -26,7 +26,13 @@ android {
             useSupportLibrary = true
         }
 
-
+        val localProps = Properties()
+        val localPropsFile = rootProject.file("local.properties")
+        if (localPropsFile.exists()) {
+            localPropsFile.inputStream().use { localProps.load(it) }
+        }
+        val cookChatApiKey = localProps.getProperty("COOK_CHAT_API_KEY", "")
+        buildConfigField("String", "COOK_CHAT_API_KEY", "\"$cookChatApiKey\"")
     }
 
     buildTypes {

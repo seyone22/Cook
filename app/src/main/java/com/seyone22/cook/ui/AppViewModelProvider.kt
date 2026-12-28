@@ -16,6 +16,7 @@ import com.seyone22.cook.ui.screen.ingredients.IngredientsViewModel
 import com.seyone22.cook.ui.screen.meals.MealsViewModel
 import com.seyone22.cook.ui.screen.more.MoreViewModel
 import com.seyone22.cook.ui.screen.more.account.AuthViewModel
+import com.seyone22.cook.ui.screen.chat.CookChatViewModel
 import com.seyone22.cook.ui.screen.shoppingList.ShoppingListViewModel
 
 object AppViewModelProvider {
@@ -126,6 +127,18 @@ object AppViewModelProvider {
                 cookApplication().container.measureConversionRepository,
                 cookApplication().container.shoppingListRepository,
                 cookApplication().container.ingredientVariantRepository
+            )
+        }
+        initializer {
+            CookChatViewModel(
+                chatRepository = cookApplication().container.chatRepository,
+                geminiService = cookApplication().container.geminiService,
+                recipeRepository = cookApplication().container.recipeRepository,
+                recipeIngredientRepository = cookApplication().container.recipeIngredientRepository,
+                instructionRepository = cookApplication().container.instructionRepository,
+                ingredientRepository = cookApplication().container.ingredientRepository,
+                measureRepository = cookApplication().container.measureRepository,
+                shoppingListRepository = cookApplication().container.shoppingListRepository
             )
         }
     }

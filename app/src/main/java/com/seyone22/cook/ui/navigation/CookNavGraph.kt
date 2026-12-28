@@ -46,6 +46,10 @@ import com.seyone22.cook.ui.screen.more.account.ChangePasswordDestination
 import com.seyone22.cook.ui.screen.more.account.ChangePasswordScreen
 import com.seyone22.cook.ui.screen.more.account.RegisterDestination
 import com.seyone22.cook.ui.screen.more.account.RegisterScreen
+import com.seyone22.cook.ui.screen.chat.CookChatDestination
+import com.seyone22.cook.ui.screen.chat.CookChatScreen
+import com.seyone22.cook.ui.screen.chat.KitchenMemoryDestination
+import com.seyone22.cook.ui.screen.chat.KitchenMemoryScreen
 import com.seyone22.cook.ui.screen.shoppingList.ShoppingListDestination
 import com.seyone22.cook.ui.screen.shoppingList.ShoppingListScreen
 import com.seyone22.cook.ui.screen.shoppingList.detail.ShoppingListDetailDestination
@@ -233,6 +237,40 @@ fun CookNavHost(
             ChangePasswordScreen(
                 navController = navController
             )
+        }
+
+        // Cook AI Chat & Kitchen Memory
+        composable(
+            route = "${CookChatDestination.route}?recipeId={recipeId}&shoppingListId={shoppingListId}&scale={scale}",
+            arguments = listOf(
+                navArgument("recipeId") {
+                    type = NavType.StringType
+                    nullable = true
+                    defaultValue = null
+                },
+                navArgument("shoppingListId") {
+                    type = NavType.LongType
+                    defaultValue = -1L
+                },
+                navArgument("scale") {
+                    type = NavType.FloatType
+                    defaultValue = 1.0f
+                }
+            )
+        ) { backStackEntry ->
+            val recipeId = backStackEntry.arguments?.getString("recipeId")
+            val listId = backStackEntry.arguments?.getLong("shoppingListId")?.takeIf { it > 0L }
+            val scale = backStackEntry.arguments?.getFloat("scale")?.toDouble() ?: 1.0
+            CookChatScreen(
+                navController = navController,
+                initialRecipeId = recipeId,
+                initialShoppingListId = listId,
+                initialScale = scale
+            )
+        }
+
+        composable(route = KitchenMemoryDestination.route) {
+            KitchenMemoryScreen(navController = navController)
         }
     }
 }

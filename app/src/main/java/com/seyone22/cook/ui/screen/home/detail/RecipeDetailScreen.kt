@@ -3,6 +3,8 @@ package com.seyone22.cook.ui.screen.home.detail
 import android.content.Context
 import android.content.Intent
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -69,8 +71,10 @@ import com.seyone22.cook.ui.screen.home.HomeViewModel
 import com.seyone22.cook.ui.screen.home.composables.ExpandableDescription
 import com.seyone22.cook.ui.screen.home.composables.HeaderImage
 import com.seyone22.cook.ui.screen.home.composables.IngredientsList
+import com.seyone22.cook.ui.screen.chat.CookChatDestination
 import com.seyone22.cook.ui.screen.home.composables.InstructionList
 import com.seyone22.cook.ui.screen.home.composables.RecipeStats
+import com.seyone22.cook.ui.screen.shoppingList.detail.ShoppingListDetailDestination
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
@@ -90,6 +94,23 @@ fun RecipeDetailScreen(
 ) {
     val uiState by viewModel.uiState.collectAsState()
     val coroutineScope = rememberCoroutineScope()
+
+    val exportBomLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        if (uri != null) {
+            viewModel.exportRecipeAsCookBom(
+                context = context,
+                uri = uri,
+                onExported = {
+                    Toast.makeText(context, "Exported .cookbom file!", Toast.LENGTH_SHORT).show()
+                },
+                onError = { msg ->
+                    Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+                }
+            )
+        }
+    }
 
     // Dialog State
     var activeDialogAction by remember { mutableStateOf<DialogAction?>(null) }
@@ -170,6 +191,32 @@ fun RecipeDetailScreen(
                             Icon(Icons.Default.MoreVert, "More options")
                         }
                         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                            DropdownMenuItem(
+                                text = { Text("Generate Shopping List") },
+                                onClick = {
+                                    expanded = false
+                                    viewModel.generateShoppingList(
+                                        onCreated = { listId ->
+                                            Toast.makeText(context, "Shopping list created!", Toast.LENGTH_SHORT).show()
+                                            navController.navigate("${ShoppingListDetailDestination.route}/$listId")
+                                        },
+                                        onError = { msg ->
+                                            Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+                                        }
+                                    )
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Export .cookbom") },
+                                onClick = {
+                                    expanded = false
+                                    val safeName = (uiState.recipe?.name ?: "recipe")
+                                        .replace(Regex("[^a-zA-Z0-9._-]"), "-")
+                                        .replace(Regex("-+"), "-")
+                                        .trim('-')
+                                    exportBomLauncher.launch("$safeName.cookbom")
+                                }
+                            )
                             DropdownMenuItem(
                                 text = { Text("Edit") },
                                 onClick = {
@@ -275,7 +322,47 @@ fun RecipeDetailScreen(
                             }
                         )
 
-                        // 3. Add to Shopping List
+                        // 2.5 Ask Cook AI (grounded to this recipe + scale)
+                        AssistChip(
+                            onClick = {
+                                navController.navigate(
+                                    "${CookChatDestination.route}?recipeId=${recipe.id}&scale=${uiState.scaleFactor}"
+                                )
+                            },
+                            label = { Text("Ask AI") },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Default.AutoAwesome,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        )
+
+                        // 3. Generate Shopping List (new BOM list)
+                        AssistChip(
+                            onClick = {
+                                viewModel.generateShoppingList(
+                                    onCreated = { listId ->
+                                        Toast.makeText(context, "Shopping list created!", Toast.LENGTH_SHORT).show()
+                                        navController.navigate("${ShoppingListDetailDestination.route}/$listId")
+                                    },
+                                    onError = { msg ->
+                                        Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+                                    }
+                                )
+                            },
+                            label = { Text("Generate List") },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Default.ReceiptLong,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        )
+
+                        // 4. Add to existing Shopping List
                         AssistChip(
                             onClick = {
                                 activeDialogAction = AddAllToShoppingListDialogAction(

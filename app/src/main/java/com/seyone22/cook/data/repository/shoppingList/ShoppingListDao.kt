@@ -13,7 +13,7 @@ import kotlinx.coroutines.flow.Flow
 @Dao
 interface ShoppingListDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun insertList(shoppingList: ShoppingList)
+    suspend fun insertList(shoppingList: ShoppingList): Long
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertItem(shoppingListItem: ShoppingListItem)

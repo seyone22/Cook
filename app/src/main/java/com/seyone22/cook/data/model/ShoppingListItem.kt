@@ -25,7 +25,14 @@ data class ShoppingListItem(
     val ingredientId: UUID,
     val quantity: Double,
     val measureId: Long,
-    val checked: Boolean = false
+    val checked: Boolean = false,
+    val productUniqueId: String? = null,
+    val store: String? = null,
+    val packsToBuy: Int? = null,
+    val packPrice: Double? = null,
+    val currency: String? = null,
+    val isPantryCheck: Boolean = false,
+    val breakdownsJson: String? = null
 )
 
 data class ShoppingListItemDetails(

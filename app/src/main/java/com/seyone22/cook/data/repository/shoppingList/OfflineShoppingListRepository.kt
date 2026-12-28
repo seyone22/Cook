@@ -6,7 +6,7 @@ import kotlinx.coroutines.flow.Flow
 
 class OfflineShoppingListRepository(private val shoppingListDao: ShoppingListDao) :
     ShoppingListRepository {
-    override suspend fun insertList(shoppingList: ShoppingList) =
+    override suspend fun insertList(shoppingList: ShoppingList): Long =
         shoppingListDao.insertList(shoppingList)
 
     override suspend fun insertItem(shoppingListItem: ShoppingListItem) =

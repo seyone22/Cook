@@ -2,6 +2,8 @@ package com.seyone22.cook.data
 
 import OfflineMealEntryRepository
 import android.content.Context
+import com.seyone22.cook.data.repository.chat.ChatRepository
+import com.seyone22.cook.data.repository.chat.OfflineChatRepository
 import com.seyone22.cook.data.repository.ingredient.IngredientRepository
 import com.seyone22.cook.data.repository.ingredient.OfflineIngredientRepository
 import com.seyone22.cook.data.repository.ingredientImage.IngredientImageRepository
@@ -49,6 +51,7 @@ interface AppContainer {
     val tagRepository: TagRepository
     val recipeTagRepository: RecipeTagRepository
     val mealEntryRepository: MealEntryRepository
+    val chatRepository: ChatRepository
 }
 
 /**
@@ -111,5 +114,8 @@ class AppDataContainer(private val context: Context, private val scope: Coroutin
     }
     override val mealEntryRepository: MealEntryRepository by lazy {
         OfflineMealEntryRepository(CookDatabase.getDatabase(context, scope).mealEntryDao())
+    }
+    override val chatRepository: ChatRepository by lazy {
+        OfflineChatRepository(CookDatabase.getDatabase(context, scope).chatDao())
     }
 }

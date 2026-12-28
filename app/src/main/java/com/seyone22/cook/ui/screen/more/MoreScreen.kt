@@ -9,8 +9,10 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.CameraAlt
+import androidx.compose.material.icons.filled.Psychology
 import androidx.compose.material.icons.outlined.Checklist
 import androidx.compose.material.icons.outlined.ImportExport
 import androidx.compose.material.icons.outlined.Info
@@ -61,12 +63,22 @@ fun MoreScreen(
         Column(
             Modifier.padding(innerPadding)
         ) {
+            SettingsListItem(settingName = "Cook AI Chat",
+                settingSubtext = "Recipe-grounded kitchen co-pilot with memory",
+                settingIcon = Icons.Default.AutoAwesome,
+                action = { navController.navigate("Cook AI Chat") })
+
             SettingsListItem(settingName = "Shopping List",
                 settingSubtext = "View and edit your shopping list",
                 settingIcon = Icons.Outlined.ShoppingBag,
                 action = { navController.navigate("Shopping List") })
 
             HorizontalDivider()
+
+            SettingsListItem(settingName = "Kitchen Memory & AI",
+                settingSubtext = "Edit remembered equipment, preferences & API key",
+                settingIcon = Icons.Default.Psychology,
+                action = { navController.navigate("Kitchen Memory") })
 
             SettingsListItem(settingName = "Settings",
                 settingSubtext = "General application settings",

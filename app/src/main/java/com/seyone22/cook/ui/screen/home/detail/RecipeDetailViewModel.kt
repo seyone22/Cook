@@ -1,5 +1,8 @@
 package com.seyone22.cook.ui.screen.home.detail
 
+import android.content.Context
+import android.net.Uri
+import android.util.Log
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -21,13 +24,19 @@ import com.seyone22.cook.data.repository.recipe.RecipeRepository
 import com.seyone22.cook.data.repository.recipeImage.RecipeImageRepository
 import com.seyone22.cook.data.repository.recipeIngredient.RecipeIngredientRepository
 import com.seyone22.cook.data.repository.shoppingList.ShoppingListRepository
+import com.seyone22.cook.helper.CookBomFileHandler
+import com.seyone22.cook.helper.CookBomUsage
+import com.seyone22.cook.service.fetchAndSaveLivePrices
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.UUID
 
 data class RecipeDetailUiState(
@@ -183,16 +192,119 @@ class RecipeDetailViewModel(
 
     fun addAllToShoppingList(listId: Long) {
         viewModelScope.launch {
-            val currentIngredients = uiState.value.ingredients
-            currentIngredients.forEach { ri ->
-                shoppingListRepository.insertItem(
-                    ShoppingListItem(
-                        ingredientId = ri.ingredientId,
-                        quantity = ri.quantity * _scaleFactor.value,
-                        measureId = 0,
-                        shoppingListId = listId
-                    )
+            val state = uiState.value
+            val recipe = state.recipe ?: return@launch
+            val allMeasures = state.measures
+            val existingItems = shoppingListRepository.getAllItems().first()
+                .filterNotNull()
+                .filter { it.shoppingListId == listId }
+                .toMutableList()
+
+            state.ingredients.forEach { ri ->
+                val scaledQty = ri.quantity * _scaleFactor.value
+                val unitKey = ri.unit.trim()
+                val measureId = allMeasures.find {
+                    it.abbreviation.equals(unitKey, ignoreCase = true) ||
+                        it.name.equals(unitKey, ignoreCase = true)
+                }?.id ?: 1L
+                val sectionName = ri.section?.takeIf { it.isNotBlank() } ?: recipe.name
+                val newUsage = CookBomUsage(
+                    section = sectionName,
+                    quantity = scaledQty,
+                    unit = unitKey.ifBlank { "pcs" },
+                    note = ri.notes?.takeIf { it.isNotBlank() }
                 )
+
+                val existing = existingItems.find {
+                    it.ingredientId == ri.ingredientId && it.measureId == measureId
+                }
+                if (existing != null) {
+                    val mergedBreakdowns = CookBomFileHandler.decodeBreakdowns(existing.breakdownsJson) + newUsage
+                    val updated = existing.copy(
+                        quantity = existing.quantity + scaledQty,
+                        breakdownsJson = CookBomFileHandler.encodeBreakdowns(mergedBreakdowns)
+                    )
+                    shoppingListRepository.updateItem(updated)
+                    existingItems[existingItems.indexOf(existing)] = updated
+                } else {
+                    val created = ShoppingListItem(
+                        ingredientId = ri.ingredientId,
+                        quantity = scaledQty,
+                        measureId = measureId,
+                        shoppingListId = listId,
+                        breakdownsJson = CookBomFileHandler.encodeBreakdowns(listOf(newUsage))
+                    )
+                    shoppingListRepository.insertItem(created)
+                    existingItems.add(created)
+                }
+            }
+        }
+    }
+
+    fun generateShoppingList(
+        onCreated: (Long) -> Unit,
+        onError: (String) -> Unit
+    ) {
+        viewModelScope.launch {
+            try {
+                val state = uiState.value
+                val recipe = state.recipe ?: throw IllegalStateException("Recipe not loaded")
+                val bomJson = CookBomFileHandler.buildCookBomFromRecipeJson(
+                    recipe = recipe,
+                    recipeIngredients = state.ingredients,
+                    baseIngredients = state.baseIngredients,
+                    scaleFactor = _scaleFactor.value
+                )
+                val listId = CookBomFileHandler.importCookBomJson(
+                    rawJson = bomJson,
+                    shoppingListRepository = shoppingListRepository,
+                    ingredientRepository = ingredientRepository,
+                    ingredientVariantRepository = ingredientVariantRepository,
+                    measureRepository = measureRepository
+                )
+                onCreated(listId)
+
+                // Fetch live FoodRepo prices across all supermarkets in the background
+                val foodDbIds = state.ingredients.mapNotNull { ri ->
+                    ri.foodDbId?.takeIf { it.isNotBlank() }
+                        ?: state.baseIngredients.find { it.id == ri.ingredientId }?.foodDbId?.takeIf { it.isNotBlank() }
+                }.distinct()
+                withContext(Dispatchers.IO) {
+                    for (foodDbId in foodDbIds) {
+                        fetchAndSaveLivePrices(
+                            foodDbId = foodDbId,
+                            ingredientProductRepository = ingredientVariantRepository
+                        )
+                    }
+                }
+            } catch (e: Exception) {
+                Log.e("RecipeDetailVM", "Failed to generate shopping list", e)
+                onError(e.message ?: "Failed to generate shopping list")
+            }
+        }
+    }
+
+    fun exportRecipeAsCookBom(
+        context: Context,
+        uri: Uri,
+        onExported: () -> Unit,
+        onError: (String) -> Unit
+    ) {
+        viewModelScope.launch {
+            try {
+                val state = uiState.value
+                val recipe = state.recipe ?: throw IllegalStateException("Recipe not loaded")
+                val bomJson = CookBomFileHandler.buildCookBomFromRecipeJson(
+                    recipe = recipe,
+                    recipeIngredients = state.ingredients,
+                    baseIngredients = state.baseIngredients,
+                    scaleFactor = _scaleFactor.value
+                )
+                CookBomFileHandler.exportCookBomToUri(context, uri, bomJson)
+                onExported()
+            } catch (e: Exception) {
+                Log.e("RecipeDetailVM", "Failed to export .cookbom", e)
+                onError(e.message ?: "Failed to export .cookbom")
             }
         }
     }

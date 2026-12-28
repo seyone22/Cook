@@ -5,7 +5,7 @@ import com.seyone22.cook.data.model.ShoppingListItem
 import kotlinx.coroutines.flow.Flow
 
 interface ShoppingListRepository {
-    suspend fun insertList(shoppingList: ShoppingList)
+    suspend fun insertList(shoppingList: ShoppingList): Long
     suspend fun insertItem(shoppingListItem: ShoppingListItem)
     suspend fun updateList(shoppingList: ShoppingList)
     suspend fun updateItem(shoppingListItem: ShoppingListItem)

@@ -8,11 +8,14 @@ import androidx.room.TypeConverters
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.seyone22.cook.data.converters.RoomConverters
+import com.seyone22.cook.data.model.ChatMessage
+import com.seyone22.cook.data.model.ChatThread
 import com.seyone22.cook.data.model.Ingredient
 import com.seyone22.cook.data.model.IngredientImage
 import com.seyone22.cook.data.model.IngredientProduct
 import com.seyone22.cook.data.model.Instruction
 import com.seyone22.cook.data.model.InstructionSection
+import com.seyone22.cook.data.model.KitchenMemory
 import com.seyone22.cook.data.model.MealEntry
 import com.seyone22.cook.data.model.MealEntryIngredientCrossRef
 import com.seyone22.cook.data.model.MealEntryTagCrossRef
@@ -27,6 +30,7 @@ import com.seyone22.cook.data.model.ShoppingList
 import com.seyone22.cook.data.model.ShoppingListItem
 import com.seyone22.cook.data.model.Tag
 import com.seyone22.cook.data.model.TagType
+import com.seyone22.cook.data.repository.chat.ChatDao
 import com.seyone22.cook.data.repository.ingredient.IngredientDao
 import com.seyone22.cook.data.repository.ingredientImage.IngredientImageDao
 import com.seyone22.cook.data.repository.ingredientVariant.IngredientVariantDao
@@ -46,8 +50,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
 @Database(
-    entities = [Ingredient::class, IngredientProduct::class, IngredientImage::class, RecipeImage::class, Measure::class, MeasureConversion::class, Recipe::class, Instruction::class, InstructionSection::class, RecipeIngredient::class, ShoppingList::class, ShoppingListItem::class, Tag::class, RecipeTag::class, MealEntry::class, MealEntryTagCrossRef::class, MealEntryIngredientCrossRef::class],
-    version = 15,
+    entities = [Ingredient::class, IngredientProduct::class, IngredientImage::class, RecipeImage::class, Measure::class, MeasureConversion::class, Recipe::class, Instruction::class, InstructionSection::class, RecipeIngredient::class, ShoppingList::class, ShoppingListItem::class, Tag::class, RecipeTag::class, MealEntry::class, MealEntryTagCrossRef::class, MealEntryIngredientCrossRef::class, ChatThread::class, ChatMessage::class, KitchenMemory::class],
+    version = 19,
     exportSchema = true
 )
 @TypeConverters(RoomConverters::class)
@@ -66,6 +70,7 @@ abstract class CookDatabase : RoomDatabase() {
     abstract fun tagDao(): TagDao
     abstract fun recipeTagDao() : RecipeTagDao
     abstract fun mealEntryDao() : MealEntryDao
+    abstract fun chatDao() : ChatDao
 
     companion object {
         @Volatile
@@ -78,6 +83,11 @@ abstract class CookDatabase : RoomDatabase() {
                     .addMigrations(MIGRATION_1_2).addMigrations(MIGRATION_2_3)
                     .addMigrations(MIGRATION_1_3)
                     .addMigrations(MIGRATION_3_4)
+                    .addMigrations(MIGRATION_14_15)
+                    .addMigrations(MIGRATION_15_16)
+                    .addMigrations(MIGRATION_16_17)
+                    .addMigrations(MIGRATION_17_18)
+                    .addMigrations(MIGRATION_18_19)
                     .addCallback(CookDatabaseCallback(scope))
                     .build().also { Instance = it }
             }
@@ -302,6 +312,76 @@ abstract class CookDatabase : RoomDatabase() {
         private val MIGRATION_14_15 = object: Migration(14, 15) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE ingredients ADD COLUMN category TEXT DEFAULT ''")
+            }
+        }
+
+        private val MIGRATION_15_16 = object : Migration(15, 16) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE shopping_list_items ADD COLUMN productUniqueId TEXT")
+                db.execSQL("ALTER TABLE shopping_list_items ADD COLUMN store TEXT")
+                db.execSQL("ALTER TABLE shopping_list_items ADD COLUMN packsToBuy INTEGER")
+                db.execSQL("ALTER TABLE shopping_list_items ADD COLUMN packPrice REAL")
+                db.execSQL("ALTER TABLE shopping_list_items ADD COLUMN currency TEXT")
+                db.execSQL("ALTER TABLE shopping_list_items ADD COLUMN isPantryCheck INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
+        private val MIGRATION_16_17 = object : Migration(16, 17) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE shopping_list_items ADD COLUMN breakdownsJson TEXT")
+            }
+        }
+
+        private val MIGRATION_17_18 = object : Migration(17, 18) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE recipe_ingredients ADD COLUMN section TEXT")
+            }
+        }
+
+        private val MIGRATION_18_19 = object : Migration(18, 19) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS chat_threads (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        title TEXT NOT NULL,
+                        groundedRecipeId TEXT,
+                        groundedRecipeScale REAL NOT NULL DEFAULT 1.0,
+                        groundedShoppingListId INTEGER,
+                        modelName TEXT NOT NULL,
+                        createdAt TEXT NOT NULL,
+                        updatedAt TEXT NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS chat_messages (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        threadId INTEGER NOT NULL,
+                        role TEXT NOT NULL,
+                        text TEXT NOT NULL,
+                        imageUri TEXT,
+                        savedMemoriesJson TEXT,
+                        suggestedTimersJson TEXT,
+                        createdAt TEXT NOT NULL,
+                        FOREIGN KEY (threadId) REFERENCES chat_threads(id) ON DELETE CASCADE
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_chat_messages_threadId ON chat_messages(threadId)")
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS kitchen_memories (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        category TEXT NOT NULL,
+                        content TEXT NOT NULL,
+                        recipeId TEXT,
+                        createdAt TEXT NOT NULL,
+                        updatedAt TEXT NOT NULL
+                    )
+                    """.trimIndent()
+                )
             }
         }
 

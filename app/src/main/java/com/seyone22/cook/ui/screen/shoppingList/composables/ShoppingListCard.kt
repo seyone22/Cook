@@ -15,7 +15,19 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.seyone22.cook.data.model.ShoppingList
 import java.time.LocalDate
+import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
+
+private fun formatShoppingListDate(raw: String): String {
+    if (raw.isBlank()) return ""
+    val outFmt = DateTimeFormatter.ofPattern("dd/MM/yyyy")
+    return runCatching { LocalDateTime.parse(raw).format(outFmt) }
+        .recoverCatching { LocalDate.parse(raw).format(outFmt) }
+        .recoverCatching {
+            LocalDate.parse(raw.take(10), DateTimeFormatter.ISO_LOCAL_DATE).format(outFmt)
+        }
+        .getOrDefault(raw)
+}
 
 @Composable
 fun ShoppingListCard(
@@ -28,11 +40,7 @@ fun ShoppingListCard(
             .clickable { onClick(item.id) },
         headlineContent = { Text(text = item.name) },
         supportingContent = {
-            Text(
-                text = LocalDate.parse(
-                    item.dateCreated, DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss.SSSSSS")
-                ).format(DateTimeFormatter.ofPattern("dd/MM/yyyy"))
-            )
+            Text(text = formatShoppingListDate(item.dateCreated))
         },
         leadingContent = {
             if (item.completed) {

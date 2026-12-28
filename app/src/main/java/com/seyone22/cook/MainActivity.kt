@@ -17,6 +17,9 @@ import androidx.annotation.RequiresApi
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
@@ -29,7 +32,8 @@ class MainActivity : ComponentActivity() {
     private var pendingPhotoUri: Uri? = null
 
     // This holds a URL or text shared into the app
-    private var initialSharedText: String? = null
+    private var initialSharedText by mutableStateOf<String?>(null)
+    private var incomingBomUri by mutableStateOf<Uri?>(null)
 
     @RequiresApi(Build.VERSION_CODES.TIRAMISU)
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -45,10 +49,12 @@ class MainActivity : ComponentActivity() {
                     modifier = Modifier.fillMaxSize(),
                     color = MaterialTheme.colorScheme.background
                 ) {
-                    // Pass shared text (if any) and camera request callback into the Compose app
+                    // Pass shared text (if any), incoming .cookbom URI, and camera callback into Compose
                     CookApp(
                         onCameraRequested = { requestCameraAccess() },
-                        sharedText = initialSharedText
+                        sharedText = initialSharedText,
+                        incomingBomUri = incomingBomUri,
+                        onBomUriConsumed = { incomingBomUri = null }
                     )
                 }
             }
@@ -64,11 +70,28 @@ class MainActivity : ComponentActivity() {
         when (intent.action) {
             "OPEN_CAMERA_FROM_TILE" -> requestCameraAccess()
 
+            Intent.ACTION_VIEW -> {
+                val uri = intent.data
+                if (uri != null && (uri.scheme == "content" || uri.scheme == "file")) {
+                    incomingBomUri = uri
+                }
+            }
+
             Intent.ACTION_SEND -> {
                 if (intent.type == "text/plain") {
                     val shared = intent.getStringExtra(Intent.EXTRA_TEXT)
                     if (!shared.isNullOrBlank()) {
                         initialSharedText = shared.trim()
+                    }
+                } else {
+                    @Suppress("DEPRECATION")
+                    val streamUri: Uri? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
+                    } else {
+                        intent.getParcelableExtra(Intent.EXTRA_STREAM)
+                    }
+                    if (streamUri != null) {
+                        incomingBomUri = streamUri
                     }
                 }
             }

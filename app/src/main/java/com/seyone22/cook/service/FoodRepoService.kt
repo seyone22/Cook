@@ -375,6 +375,69 @@ suspend fun getProducts(
     }
 }
 
+suspend fun fetchAndSaveLivePrices(
+    foodDbId: String,
+    ingredientProductRepository: IngredientVariantRepository,
+    country: String = "LK"
+): Int = withContext(Dispatchers.IO) {
+    runCatching {
+        val res = client.get("https://food.seyone.dev/api/ingredients/$foodDbId/price") {
+            parameter("country", country)
+            accept(ContentType.Application.Json)
+        }
+        val text = res.bodyAsText()
+        val root = Json.parseToJsonElement(text).jsonObject
+        val productsArray = root["products"]?.jsonArray ?: return@runCatching 0
+
+        var savedCount = 0
+        for (element in productsArray) {
+            val prod = element as? JsonObject ?: continue
+            val uniqueId = prod["id"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() } ?: continue
+            val name = prod["name"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() } ?: continue
+            val price = prod["price"]?.jsonPrimitive?.doubleOrNull ?: continue
+            if (price <= 0.0) continue
+
+            val currency = prod["currency"]?.jsonPrimitive?.contentOrNull?.ifBlank { "LKR" } ?: "LKR"
+            val quantity = prod["quantity"]?.jsonPrimitive?.doubleOrNull ?: 1.0
+            val unit = prod["unit"]?.jsonPrimitive?.contentOrNull ?: ""
+            val sourceName = when (val srcEl = prod["source"]) {
+                is JsonObject -> srcEl["name"]?.jsonPrimitive?.contentOrNull
+                is JsonPrimitive -> srcEl.contentOrNull
+                else -> null
+            }?.takeIf { it.isNotBlank() }
+                ?: prod["brand"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
+                ?: ""
+            val url = prod["url"]?.jsonPrimitive?.contentOrNull ?: ""
+            val lastFetched = prod["lastFetched"]?.jsonPrimitive?.contentOrNull ?: ""
+
+            val existing = ingredientProductRepository.getIngredientProductByUniqueId(uniqueId).firstOrNull()
+            val productEntity = IngredientProduct(
+                id = existing?.id ?: 0,
+                ingredientId = foodDbId,
+                productName = name,
+                source = sourceName,
+                item_unit = unit,
+                price = price,
+                currency = currency,
+                quantity = quantity,
+                last_fetched = lastFetched,
+                image = url,
+                uniqueId = uniqueId
+            )
+            if (existing != null) {
+                ingredientProductRepository.updateIngredientVariant(productEntity)
+            } else {
+                ingredientProductRepository.insertIngredientVariant(productEntity)
+            }
+            savedCount++
+        }
+        Log.d("FoodRepoService", "fetchAndSaveLivePrices($foodDbId): saved $savedCount products")
+        savedCount
+    }.onFailure { e ->
+        Log.e("FoodRepoService", "fetchAndSaveLivePrices($foodDbId) failed: ${e.localizedMessage}", e)
+    }.getOrDefault(0)
+}
+
 suspend fun updateIngredient(
     foodDbId: String,
     ingredientRepository: IngredientRepository,
@@ -473,7 +536,11 @@ suspend fun updateIngredient(
                 val currency = prod["currency"]?.jsonPrimitive?.contentOrNull ?: ""
                 val quantity = prod["quantity"]?.jsonPrimitive?.doubleOrNull ?: 0.0
                 val unit = prod["unit"]?.jsonPrimitive?.contentOrNull ?: ""
-                val source = prod["source"]?.jsonPrimitive?.contentOrNull ?: ""
+                val source = when (val srcEl = prod["source"]) {
+                    is JsonObject -> srcEl["name"]?.jsonPrimitive?.contentOrNull ?: ""
+                    is JsonPrimitive -> srcEl.contentOrNull ?: ""
+                    else -> ""
+                }
                 val url = prod["url"]?.jsonPrimitive?.contentOrNull
                 val imageUrl = prod["image"]?.jsonPrimitive?.contentOrNull ?: ""
 

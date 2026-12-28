@@ -36,6 +36,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
 import com.seyone22.cook.data.model.Recipe
@@ -66,6 +67,7 @@ fun CookTopBar(
     if (currentActivity == "search") {
 
         Log.d("TAG", "CookTopBar: $recipeList")
+        val isPreview = LocalInspectionMode.current
         var searchActive by remember { mutableStateOf(false) }
         var query by remember { mutableStateOf("") }
 
@@ -87,10 +89,12 @@ fun CookTopBar(
                     },
                     expanded = searchActive,
                     onExpandedChange = {
-                        searchActive = it
-                        setOverlayStatus(searchActive)
+                        if (!isPreview) {
+                            searchActive = it
+                            setOverlayStatus(searchActive)
+                        }
                     },
-                    enabled = true,
+                    enabled = !isPreview,
                     placeholder = { Text(text = "Search for recipes") },
                     leadingIcon = {
                         if (searchActive) {
@@ -288,13 +292,17 @@ fun CookTopBar(
                 )
             }
 
-            DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = !showMenu }) {
-                DropdownMenuItem(text = { Text(text = "Delete") },
-                    onClick = { activityType("delete") })
+            DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
+                DropdownMenuItem(text = { Text(text = "Refresh Prices") },
+                    onClick = { showMenu = false; activityType("refresh_prices") })
+                DropdownMenuItem(text = { Text(text = "Export .cookbom") },
+                    onClick = { showMenu = false; activityType("export_bom") })
                 DropdownMenuItem(text = { Text(text = "Rename") },
-                    onClick = { activityType("rename") })
+                    onClick = { showMenu = false; activityType("rename") })
                 DropdownMenuItem(text = { Text(text = "Toggle Complete") },
-                    onClick = { activityType("complete") })
+                    onClick = { showMenu = false; activityType("complete") })
+                DropdownMenuItem(text = { Text(text = "Delete") },
+                    onClick = { showMenu = false; activityType("delete") })
             }
         })
     }

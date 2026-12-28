@@ -1,8 +1,13 @@
 package com.seyone22.cook.service
 
+import android.content.Context
 import android.util.Log
+import com.seyone22.cook.BuildConfig
 import com.seyone22.cook.data.model.RecipeIngredient
+import com.seyone22.cook.data.model.SuggestedTimer
 import com.seyone22.cook.provider.KtorClientProvider
+import com.seyone22.cook.security.CookDeviceAttestationManager
+import io.ktor.client.request.header
 import io.ktor.client.request.post
 import io.ktor.client.request.setBody
 import io.ktor.client.statement.bodyAsText
@@ -43,7 +48,6 @@ class GeminiService() {
 
     private val TAG = "GeminiService"
 
-    // JSON Parser with lenient settings
     private val jsonParser = Json {
         ignoreUnknownKeys = true
         isLenient = true
@@ -53,6 +57,59 @@ class GeminiService() {
     // Endpoint mapping to backend Next.js API
     private val parseIngredientsUrl = "https://food.seyone.dev/api/ingredients/parse"
     private val parseRecipeUrl = "https://food.seyone.dev/api/ingredients/parse-recipe"
+    private val cookChatUrl = "https://food.seyone.dev/api/cook-chat"
+
+    suspend fun sendCookChat(
+        context: Context,
+        request: CookChatRequest,
+        appKeyOverride: String? = null
+    ): Result<CookChatResponse> {
+        return try {
+            val effectiveKey = appKeyOverride?.takeIf { it.isNotBlank() } ?: BuildConfig.COOK_CHAT_API_KEY
+            val rawBody = jsonParser.encodeToString(request)
+
+            suspend fun executeSignedCall(): io.ktor.client.statement.HttpResponse {
+                val signed = CookDeviceAttestationManager.signRequest(
+                    context = context,
+                    effectiveAppKey = effectiveKey,
+                    rawBody = rawBody
+                )
+                return KtorClientProvider.client.post(cookChatUrl) {
+                    contentType(ContentType.Application.Json)
+                    if (effectiveKey.isNotBlank()) {
+                        header("x-cook-app-key", effectiveKey)
+                    }
+                    header("x-cook-device-grant", signed.deviceGrant)
+                    header("x-cook-ts", signed.timestamp)
+                    header("x-cook-nonce", signed.nonce)
+                    header("x-cook-sig", signed.signatureBase64)
+                    setBody(rawBody)
+                }
+            }
+
+            var response = executeSignedCall()
+            if (response.status.value == 401) {
+                // Re-attest once in case the cached device grant expired or was invalidated
+                CookDeviceAttestationManager.clearGrant(context)
+                response = executeSignedCall()
+            }
+
+            val bodyText = response.bodyAsText()
+            if (response.status.value in 200..299) {
+                Result.success(jsonParser.decodeFromString<CookChatResponse>(bodyText))
+            } else {
+                Log.e(TAG, "Cook Chat API Error: ${response.status} - $bodyText")
+                val errMsg = when (response.status.value) {
+                    401 -> "Unauthorized (401): Device attestation or API key rejected."
+                    else -> "Chat API error (${response.status.value}): ${bodyText.take(200)}"
+                }
+                Result.failure(Exception(errMsg))
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "Cook Chat Network Error: ${e.message}", e)
+            Result.failure(e)
+        }
+    }
 
     suspend fun generateStructuredRecipe(rawText: String): String? {
         return try {
@@ -92,3 +149,78 @@ class GeminiService() {
         }
     }
 }
+
+@Serializable
+data class CookChatApiMessage(
+    val role: String,
+    val text: String,
+    val imageBase64: String? = null,
+    val imageMimeType: String? = null
+)
+
+@Serializable
+data class CookChatApiMemory(
+    val category: String,
+    val content: String,
+    val recipeId: String? = null
+)
+
+@Serializable
+data class CookChatApiRecipeIngredient(
+    val name: String,
+    val quantity: Double,
+    val unit: String,
+    val section: String? = null,
+    val notes: String? = null
+)
+
+@Serializable
+data class CookChatApiRecipe(
+    val id: String,
+    val name: String,
+    val servingSize: Int,
+    val scaleFactor: Double,
+    val ingredients: List<CookChatApiRecipeIngredient>,
+    val instructions: List<String>
+)
+
+@Serializable
+data class CookChatApiShoppingItem(
+    val name: String,
+    val quantity: Double,
+    val unit: String,
+    val store: String? = null,
+    val packPrice: Double? = null,
+    val packsToBuy: Int? = null,
+    val breakdowns: String? = null
+)
+
+@Serializable
+data class CookChatApiShoppingList(
+    val name: String,
+    val items: List<CookChatApiShoppingItem>
+)
+
+@Serializable
+data class CookChatGroundingPayload(
+    val memories: List<CookChatApiMemory> = emptyList(),
+    val recipe: CookChatApiRecipe? = null,
+    val shoppingList: CookChatApiShoppingList? = null,
+    val libraryIndex: List<String> = emptyList()
+)
+
+@Serializable
+data class CookChatRequest(
+    val model: String = "gemini-2.5-flash",
+    val messages: List<CookChatApiMessage>,
+    val grounding: CookChatGroundingPayload = CookChatGroundingPayload(),
+    val generateTitle: Boolean = false
+)
+
+@Serializable
+data class CookChatResponse(
+    val reply: String,
+    val threadTitle: String? = null,
+    val newMemories: List<CookChatApiMemory> = emptyList(),
+    val suggestedTimers: List<SuggestedTimer> = emptyList()
+)
