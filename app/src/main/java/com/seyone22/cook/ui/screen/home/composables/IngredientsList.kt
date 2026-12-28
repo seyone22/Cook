@@ -58,18 +58,16 @@ fun IngredientsList(
 ) {
     var qtySelected by remember { mutableStateOf(true) }
 
-    Column(modifier = Modifier.padding(bottom = 16.dp)) {
+    Column(modifier = modifier.padding(bottom = 16.dp)) {
 
         Row(
-            modifier = modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp),
+            modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.End,
         ) {
             IconButton(onClick = { qtySelected = !qtySelected }) {
                 Icon(
                     imageVector = Icons.Default.AttachMoney,
-                    contentDescription = null,
+                    contentDescription = "Toggle price / quantity",
                     modifier = Modifier.size(20.dp),
                     tint = if (!qtySelected) MaterialTheme.colorScheme.primary else Color.Gray
                 )
@@ -77,19 +75,15 @@ fun IngredientsList(
         }
 
         ElevatedCard(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp),
+            modifier = Modifier.fillMaxWidth(),
             shape = MaterialTheme.shapes.medium,
             elevation = CardDefaults.elevatedCardElevation(4.dp)
         ) {
-            Column(modifier = Modifier.padding(8.dp)) {
+            Column(modifier = Modifier.padding(10.dp)) {
                 list.forEach { recipeIngredient ->
 
-                    val checked = remember {
-                        mutableStateOf(
-                            false
-                        )
+                    val checked = remember(recipeIngredient.id) {
+                        mutableStateOf(false)
                     }
 
                     val rawQuantity = recipeIngredient.quantity
@@ -103,8 +97,7 @@ fun IngredientsList(
                         conversions = conversions
                     )
 
-                    // Read directly from the passed map
-                    val price = ingredientPrices[recipeIngredient.foodDbId] ?: 0.0
+                    val price = (ingredientPrices[recipeIngredient.foodDbId] ?: 0.0) * scaleFactor
 
                     Row(
                         modifier = Modifier
@@ -112,13 +105,6 @@ fun IngredientsList(
                             .padding(vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
                             // Checkbox + Name
                             Row(
                                 modifier = Modifier
@@ -181,19 +167,18 @@ fun IngredientsList(
                             // Quantity / Price
                             Text(
                                 modifier = Modifier
-                                    .padding(start = 8.dp, end = 8.dp)
+                                    .padding(start = 8.dp, end = 4.dp)
                                     .wrapContentWidth()
                                     .align(Alignment.CenterVertically),
                                 text = if (qtySelected) {
                                     formattedQtyStr
                                 } else {
-                                    "Rs.${String.format("%.2f", price)}"
+                                    if (price > 0.0) "Rs. ${String.format("%.2f", price)}" else "—"
                                 },
                                 style = MaterialTheme.typography.bodyLarge,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                         }
-                    }
                 }
             }
         }

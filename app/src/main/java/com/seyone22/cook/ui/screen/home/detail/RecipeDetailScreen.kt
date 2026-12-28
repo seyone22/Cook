@@ -251,6 +251,7 @@ fun RecipeDetailScreen(
             }
         } else if (uiState.recipe != null) {
             LazyColumn(
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 96.dp),
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(innerPadding)
@@ -283,10 +284,11 @@ fun RecipeDetailScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .horizontalScroll(rememberScrollState())
-                            .padding(horizontal = 16.dp, vertical = 8.dp),
+                            .padding(vertical = 8.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
+                        androidx.compose.foundation.layout.Spacer(Modifier.size(8.dp))
                         // 1. Made It
                         AssistChip(
                             onClick = {

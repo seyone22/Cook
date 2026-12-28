@@ -59,28 +59,28 @@ fun ExpandableDescription(
 ) {
     if (text.isNullOrBlank()) {
         Text(
-            modifier = modifier.padding(8.dp),
+            modifier = modifier.padding(vertical = 8.dp),
             text = "No description given.",
+            style = MaterialTheme.typography.bodyMedium,
             fontStyle = FontStyle.Italic,
-            color = Color.Gray
+            color = MaterialTheme.colorScheme.onSurfaceVariant
         )
     } else {
         var expanded by remember { mutableStateOf(false) }
         val trimmed = decodeHtmlEntities(text).trim()
 
         if (expanded || trimmed.length <= previewCharCount) {
-            // Show full text
             Text(
                 text = trimmed,
-                style = MaterialTheme.typography.bodyLarge,
-                modifier = modifier.padding(vertical = 8.dp)
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = modifier.padding(vertical = 6.dp)
             )
         } else {
-            // Show preview + "View More"
-            val preview = trimmed.take(previewCharCount)
+            val preview = trimmed.take(previewCharCount).trimEnd()
             val annotated = buildAnnotatedString {
                 append(preview)
-                append("…")
+                append("… ")
                 pushStringAnnotation(tag = "view_more", annotation = "view_more")
                 withStyle(
                     SpanStyle(
@@ -94,48 +94,69 @@ fun ExpandableDescription(
 
             ClickableText(
                 text = annotated,
-                style = MaterialTheme.typography.bodyLarge.copy(color = LocalContentColor.current),
-                modifier = modifier.padding(vertical = 8.dp),
+                style = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurfaceVariant),
+                modifier = modifier.padding(vertical = 6.dp),
                 onClick = { offset ->
                     annotated.getStringAnnotations(tag = "view_more", start = offset, end = offset)
                         .firstOrNull()?.let {
                             expanded = true
                         }
-                })
+                }
+            )
         }
     }
 }
-
 
 @Composable
 fun RecipeStats(
     recipe: Recipe, scaleFactor: Double, cost: Double, modifier: Modifier
 ) {
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(vertical = 8.dp),
-        horizontalArrangement = Arrangement.SpaceEvenly,
-    ) {
-        RecipeStat(
-            icon = Icons.Default.Check, text = "${recipe.timesMade} times"
-        )
-        RecipeStat(
-            icon = Icons.Outlined.Timer, text = "${recipe.prepTime} mins"
-        )
+    val totalMins = (recipe.prepTime + recipe.cookTime).coerceAtLeast(0)
+    val timeText = when {
+        recipe.prepTime > 0 && recipe.cookTime > 0 -> "$totalMins mins"
+        recipe.prepTime > 0 -> "${recipe.prepTime} mins"
+        recipe.cookTime > 0 -> "${recipe.cookTime} mins"
+        else -> "—"
     }
-    Row(
+    val costText = if (cost > 0.0) "Rs. ${String.format("%.2f", cost)}" else "No price data"
+    val scaledServes = kotlin.math.round(recipe.servingSize * scaleFactor).toInt().coerceAtLeast(1)
+
+    Column(
         modifier = modifier
             .fillMaxWidth()
-            .padding(0.dp, 8.dp),
-        horizontalArrangement = Arrangement.Start,
+            .padding(vertical = 6.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        RecipeStat(
-            icon = Icons.Default.PriceCheck, text = "Rs. ${cost}"
-        )
-        RecipeStat(
-            icon = Icons.Default.RiceBowl, text = "Serves ${(recipe.servingSize * scaleFactor).toInt()}"
-        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            RecipeStat(
+                icon = Icons.Default.Check,
+                text = "${recipe.timesMade} times",
+                modifier = Modifier.weight(1f)
+            )
+            RecipeStat(
+                icon = Icons.Outlined.Timer,
+                text = timeText,
+                modifier = Modifier.weight(1f)
+            )
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            RecipeStat(
+                icon = Icons.Default.PriceCheck,
+                text = costText,
+                modifier = Modifier.weight(1f)
+            )
+            RecipeStat(
+                icon = Icons.Default.RiceBowl,
+                text = "Serves $scaledServes",
+                modifier = Modifier.weight(1f)
+            )
+        }
     }
 }
 
@@ -144,7 +165,8 @@ fun RecipeStat(
     icon: ImageVector, text: String, modifier: Modifier = Modifier
 ) {
     Row(
-        modifier = modifier.width(200.dp), verticalAlignment = Alignment.CenterVertically
+        modifier = modifier,
+        verticalAlignment = Alignment.CenterVertically
     ) {
         Box(
             modifier = Modifier
@@ -155,14 +177,14 @@ fun RecipeStat(
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                modifier = Modifier.size(24.dp),
+                modifier = Modifier.size(20.dp),
                 tint = MaterialTheme.colorScheme.onSecondaryFixed
             )
         }
         Text(
             text = text,
             style = MaterialTheme.typography.labelLarge,
-            modifier = Modifier.padding(start = 12.dp)
+            modifier = Modifier.padding(start = 10.dp)
         )
     }
 }
