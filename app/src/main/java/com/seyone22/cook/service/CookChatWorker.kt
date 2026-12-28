@@ -356,6 +356,8 @@ class CookChatWorker(
             "READ_RECIPE" -> "Reading ${step.recipeName?.takeIf { it.isNotBlank() } ?: "saved recipe"}..."
             "ENRICH_AND_VERIFY_PRICING" -> "Verifying FoodRepo mapping & LKR pricing..."
             "DEDUPE_INGREDIENTS" -> "Deduplicating ingredient library..."
+            "AUDIT_INGREDIENT_MAPPINGS" -> "Auditing ingredient library mappings..."
+            "FIX_INGREDIENT_MAPPING" -> "Fixing ${step.fixes.size.coerceAtLeast(1)} ingredient mapping(s)..."
             else -> "Running ${step.stepType}..."
         }
 
@@ -363,6 +365,8 @@ class CookChatWorker(
             "READ_RECIPE" -> "Read ${step.recipeName?.takeIf { it.isNotBlank() } ?: "saved recipe"}"
             "ENRICH_AND_VERIFY_PRICING" -> "Verified FoodRepo mapping & LKR pricing"
             "DEDUPE_INGREDIENTS" -> "Deduplicated ingredient library"
+            "AUDIT_INGREDIENT_MAPPINGS" -> "Audited ingredient library mappings"
+            "FIX_INGREDIENT_MAPPING" -> "Fixed ${step.fixes.size.coerceAtLeast(1)} ingredient mapping(s)"
             else -> "Completed ${step.stepType}"
         }
     }

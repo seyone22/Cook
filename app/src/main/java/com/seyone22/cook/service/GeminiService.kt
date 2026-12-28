@@ -252,12 +252,23 @@ data class CookChatRequest(
 )
 
 @Serializable
+data class CookChatIngredientFix(
+    val ingredientId: String? = null,
+    val currentName: String,
+    val newName: String? = null,
+    val newFoodDbId: String? = null,
+    val refreshPrices: Boolean = true
+)
+
+@Serializable
 data class CookChatClientStep(
     val stepType: String,
     val toolName: String? = null,
     val recipeId: String? = null,
     val recipeName: String? = null,
-    val forceRefresh: Boolean = false
+    val forceRefresh: Boolean = false,
+    val filter: String? = null,
+    val fixes: List<CookChatIngredientFix> = emptyList()
 )
 
 @Serializable

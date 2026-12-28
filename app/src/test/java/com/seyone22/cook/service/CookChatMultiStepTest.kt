@@ -197,4 +197,31 @@ class CookChatMultiStepTest {
         )
         assertEquals(110.0, eachCost, 0.01)
     }
+
+    @Test
+    fun cookChatResponse_decodesAuditAndFixIngredientMappingSteps() {
+        val raw = """
+            {
+              "reply": "Auditing and fixing mappings…",
+              "continueAgentLoop": true,
+              "clientSteps": [
+                { "stepType": "AUDIT_INGREDIENT_MAPPINGS", "toolName": "audit_ingredient_mappings", "filter": "issues" },
+                {
+                  "stepType": "FIX_INGREDIENT_MAPPING",
+                  "toolName": "fix_ingredient_mapping",
+                  "fixes": [
+                    { "currentName": "crisp red apples", "newName": "Fuji apple", "newFoodDbId": "food-123", "refreshPrices": true }
+                  ]
+                }
+              ]
+            }
+        """.trimIndent()
+
+        val parsed = json.decodeFromString<CookChatResponse>(raw)
+        assertEquals(2, parsed.clientSteps.size)
+        assertEquals("issues", parsed.clientSteps[0].filter)
+        assertEquals("crisp red apples", parsed.clientSteps[1].fixes.first().currentName)
+        assertEquals("Fuji apple", parsed.clientSteps[1].fixes.first().newName)
+        assertEquals("food-123", parsed.clientSteps[1].fixes.first().newFoodDbId)
+    }
 }

@@ -198,21 +198,41 @@ object CookChatActionExecutor {
                         container.recipeRepository.insertRecipe(recipeObj)
                     }
 
-                    val allIngredients = container.ingredientRepository.getAllIngredients().first().filterNotNull()
+                    val allIngredients = container.ingredientRepository.getAllIngredients().first()
+                        .filterNotNull().toMutableList()
                     action.ingredients.forEach { ing ->
-                        val ingUuid = allIngredients.find {
-                            it.name.equals(ing.name, ignoreCase = true)
-                        }?.id ?: UUID.randomUUID().also { newId ->
-                            container.ingredientRepository.insertIngredient(
-                                Ingredient(id = newId, name = ing.name)
-                            )
+                        val cleanedName = com.seyone22.cook.helper.IngredientMatcher.normalizeIngredientName(ing.name)
+                            .ifBlank { ing.name.trim() }
+                        val ingKey = com.seyone22.cook.helper.IngredientMatcher.canonicalDedupeKey(cleanedName)
+                        var matchedIng = allIngredients.find {
+                            com.seyone22.cook.helper.IngredientMatcher.canonicalDedupeKey(it.name) == ingKey ||
+                                it.name.equals(cleanedName, ignoreCase = true) ||
+                                it.name.equals(ing.name, ignoreCase = true)
+                        }
+                        if (matchedIng == null) {
+                            val created = Ingredient(id = UUID.randomUUID(), name = cleanedName)
+                            container.ingredientRepository.insertIngredient(created)
+                            allIngredients.add(created)
+                            matchedIng = created
+                        }
+                        if (matchedIng.foodDbId.isNullOrBlank()) {
+                            runCatching {
+                                enrichAndFetchIngredientDetail(
+                                    ingredient = matchedIng,
+                                    ingredientRepository = container.ingredientRepository,
+                                    ingredientProductRepository = container.ingredientVariantRepository,
+                                    forceRefresh = false
+                                )
+                            }
+                            matchedIng = container.ingredientRepository.getIngredientById(matchedIng.id).firstOrNull()
+                                ?: matchedIng
                         }
                         container.recipeIngredientRepository.insertRecipeIngredient(
                             RecipeIngredient(
                                 recipeId = targetUuid,
-                                ingredientId = ingUuid,
-                                foodDbId = null,
-                                name = ing.name,
+                                ingredientId = matchedIng.id,
+                                foodDbId = matchedIng.foodDbId,
+                                name = matchedIng.name,
                                 quantity = ing.quantity,
                                 unit = ing.unit,
                                 notes = ing.notes,
@@ -370,6 +390,8 @@ object CookChatActionExecutor {
                 "READ_RECIPE" -> "read_saved_recipe"
                 "ENRICH_AND_VERIFY_PRICING" -> "enrich_and_verify_recipe_pricing"
                 "DEDUPE_INGREDIENTS" -> "deduplicate_ingredients"
+                "AUDIT_INGREDIENT_MAPPINGS" -> "audit_ingredient_mappings"
+                "FIX_INGREDIENT_MAPPING" -> "fix_ingredient_mapping"
                 else -> step.stepType.lowercase()
             }
             val report = executeClientSteps(
@@ -442,6 +464,14 @@ object CookChatActionExecutor {
                         shoppingListRepository = container.shoppingListRepository
                     )
                     sb.appendLine("DEDUPE_INGREDIENTS: Merged $merged duplicate ingredient(s).")
+                }
+
+                "AUDIT_INGREDIENT_MAPPINGS" -> {
+                    sb.appendLine(auditIngredientMappings(container, step.filter ?: "all"))
+                }
+
+                "FIX_INGREDIENT_MAPPING" -> {
+                    sb.appendLine(fixIngredientMappings(container, step.fixes))
                 }
 
                 else -> {
@@ -806,5 +836,116 @@ object CookChatActionExecutor {
             }
         }
         mergedCount
+    }
+
+    private suspend fun auditIngredientMappings(
+        container: AppContainer,
+        filter: String
+    ): String {
+        val allIngredients = container.ingredientRepository.getAllIngredients().first()
+            .filterNotNull().sortedBy { it.name.lowercase() }
+        val allRecipeIngredients = container.recipeIngredientRepository.getAllRecipeIngredients().first()
+            .filterNotNull()
+        val usageCounts = allRecipeIngredients.groupingBy { it.ingredientId }.eachCount()
+
+        val rows = mutableListOf<String>()
+        var unmappedCount = 0
+        var unpricedCount = 0
+
+        for (ing in allIngredients) {
+            val foodId = ing.foodDbId?.takeIf { it.isNotBlank() }
+            val cheapest = foodId?.let {
+                container.ingredientVariantRepository.getCheapestPriceForIngredient(it).firstOrNull()
+            }
+            val price = cheapest?.price
+            val isUnmapped = foodId == null
+            val isUnpricedOrSuspicious = price == null || price <= 0.0 || price < 15.0
+            if (isUnmapped) unmappedCount++
+            if (isUnpricedOrSuspicious) unpricedCount++
+
+            val hasIssue = isUnmapped || isUnpricedOrSuspicious || ing.name.contains("(") ||
+                ing.name.contains(" or ", ignoreCase = true)
+            if (filter.equals("issues", ignoreCase = true) && !hasIssue) continue
+
+            val priceLabel = if (price != null && price > 0.0) {
+                String.format(Locale.US, "LKR %.2f/%s%s", price, cheapest.quantity, cheapest.item_unit)
+            } else {
+                "NO_PRICE"
+            }
+            rows.add(
+                "- ${ing.name} (id=${ing.id}) | foodDbId=${foodId ?: "UNMAPPED"} | cheapest=$priceLabel | usedIn=${usageCounts[ing.id] ?: 0}"
+            )
+        }
+
+        val sb = StringBuilder()
+        sb.appendLine(
+            "AUDIT_INGREDIENT_MAPPINGS: Total=${allIngredients.size}, Unmapped=$unmappedCount, UnpricedOrLow=$unpricedCount, Shown=${rows.take(120).size}"
+        )
+        rows.take(120).forEach { sb.appendLine(it) }
+        return sb.toString().trim()
+    }
+
+    private suspend fun fixIngredientMappings(
+        container: AppContainer,
+        fixes: List<CookChatIngredientFix>
+    ): String {
+        if (fixes.isEmpty()) return "FIX_INGREDIENT_MAPPING: No fixes provided."
+        val allIngredients = container.ingredientRepository.getAllIngredients().first().filterNotNull()
+        val allRecipeIngredients = container.recipeIngredientRepository.getAllRecipeIngredients().first().filterNotNull()
+        val reports = mutableListOf<String>()
+
+        for (fix in fixes) {
+            val targetUuid = fix.ingredientId?.trim()?.takeIf { it.isNotBlank() }?.let {
+                runCatching { UUID.fromString(it) }.getOrNull()
+            }
+            val ing = (if (targetUuid != null) allIngredients.find { it.id == targetUuid } else null)
+                ?: allIngredients.find { it.name.equals(fix.currentName.trim(), ignoreCase = true) }
+
+            if (ing == null) {
+                reports.add("- ${fix.currentName}: NOT_FOUND")
+                continue
+            }
+
+            val updatedName = fix.newName?.trim()?.takeIf { it.isNotBlank() } ?: ing.name
+            val updatedFoodId = fix.newFoodDbId?.trim()?.takeIf { it.isNotBlank() } ?: ing.foodDbId
+
+            var updatedIng = ing.copy(name = updatedName, foodDbId = updatedFoodId)
+            container.ingredientRepository.updateIngredient(updatedIng)
+
+            // Propagate clean name and foodDbId to all recipe_ingredients referencing this Ingredient
+            allRecipeIngredients
+                .filter { it.ingredientId == ing.id }
+                .forEach { ri ->
+                    container.recipeIngredientRepository.updateRecipeIngredient(
+                        ri.copy(
+                            name = updatedName,
+                            foodDbId = updatedFoodId ?: ri.foodDbId
+                        )
+                    )
+                }
+
+            if (fix.refreshPrices) {
+                enrichAndFetchIngredientDetail(
+                    ingredient = updatedIng,
+                    ingredientRepository = container.ingredientRepository,
+                    ingredientProductRepository = container.ingredientVariantRepository,
+                    forceRefresh = true
+                )
+                updatedIng = container.ingredientRepository.getIngredientById(ing.id).firstOrNull() ?: updatedIng
+            }
+
+            val cheapest = updatedIng.foodDbId?.takeIf { it.isNotBlank() }?.let { fid ->
+                container.ingredientVariantRepository.getCheapestPriceForIngredient(fid).firstOrNull()
+            }
+            val priceTag = cheapest?.price?.let { String.format(Locale.US, "LKR %.2f", it) } ?: "NO_PRICE"
+            reports.add(
+                "- ${fix.currentName} -> ${updatedIng.name} | foodDbId=${updatedIng.foodDbId ?: "UNMAPPED"} | cheapest=$priceTag"
+            )
+        }
+
+        return buildString {
+            appendLine("FIX_INGREDIENT_MAPPING: Processed ${fixes.size} fix(es):")
+            reports.forEach { appendLine(it) }
+        }.trim()
     }
 }
