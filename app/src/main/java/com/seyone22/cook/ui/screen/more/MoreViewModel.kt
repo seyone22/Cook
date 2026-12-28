@@ -91,28 +91,28 @@ class MoreViewModel(
         viewModelScope.launch {
             try {
                 _taskState.value = BackgroundTaskState(isRunning = true, label = "Loading ingredients...")
-                // 1️⃣ Get all ingredients from Room
+                // 1️⃣ Get all ingredients from Room (including unlinked ones so FoodRepo can enrich & self-heal all)
                 val allIngredients = ingredientRepository.getAllIngredients().first().filterNotNull()
-                val ingredientsWithDbId = allIngredients.filter { !it.foodDbId.isNullOrBlank() }
 
-                if (ingredientsWithDbId.isEmpty()) {
-                    Toast.makeText(context, "No ingredients linked to database found.", Toast.LENGTH_SHORT).show()
+                if (allIngredients.isEmpty()) {
+                    Toast.makeText(context, "No ingredients found.", Toast.LENGTH_SHORT).show()
                     return@launch
                 }
 
                 var updatedCount = 0
-                val total = ingredientsWithDbId.size
-                ingredientsWithDbId.forEachIndexed { index, ingredient ->
+                val total = allIngredients.size
+                allIngredients.forEachIndexed { index, ingredient ->
                     _taskState.value = BackgroundTaskState(
                         isRunning = true,
                         label = "Refreshing ${index + 1}/$total: ${ingredient.name}",
                         progress = (index + 1f) / total.toFloat()
                     )
                     try {
-                        val result = com.seyone22.cook.service.updateIngredient(
-                            ingredient.foodDbId!!,
-                            ingredientRepository,
-                            ingredientProductRepository
+                        val result = com.seyone22.cook.service.enrichAndFetchIngredientDetail(
+                            ingredient = ingredient,
+                            ingredientRepository = ingredientRepository,
+                            ingredientProductRepository = ingredientProductRepository,
+                            forceRefresh = true
                         )
                         if (result != null) {
                             updatedCount++

@@ -334,7 +334,7 @@ object MeasurementConverter {
                 clean.contains("oat") || clean.contains("rice") || clean.contains("spice")
     }
 
-    private fun getDensityFor(ingredientName: String): Double {
+    fun getDensityFor(ingredientName: String): Double {
         val clean = ingredientName.lowercase()
         return when {
             clean.contains("flour") || clean.contains("cocoa") || clean.contains("starch") || clean.contains("powder") -> 0.5
