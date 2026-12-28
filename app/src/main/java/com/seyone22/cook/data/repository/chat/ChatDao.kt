@@ -45,6 +45,9 @@ interface ChatDao {
     @Query("DELETE FROM chat_messages WHERE threadId = :threadId")
     suspend fun clearMessagesForThread(threadId: Long)
 
+    @Query("DELETE FROM chat_messages WHERE threadId = :threadId AND id >= :fromMessageId")
+    suspend fun deleteMessagesFrom(threadId: Long, fromMessageId: Long)
+
     @Query("SELECT * FROM chat_messages WHERE threadId = :threadId ORDER BY id ASC")
     fun getMessagesForThread(threadId: Long): Flow<List<ChatMessage>>
 

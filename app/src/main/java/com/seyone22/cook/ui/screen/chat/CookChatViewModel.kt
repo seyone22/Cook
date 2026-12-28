@@ -315,7 +315,32 @@ class CookChatViewModel(
         }
     }
 
-    // --- Send Message ---
+    // --- Edit / Regenerate / Send Message ---
+    fun editAndResend(context: Context, originalMessage: ChatMessage, newText: String) {
+        if (newText.isBlank() || _isSending.value) return
+        viewModelScope.launch {
+            chatRepository.deleteMessagesFrom(originalMessage.threadId, originalMessage.id)
+            val imageUri = originalMessage.imageUri?.takeIf { it.isNotBlank() }?.let { Uri.parse(it) }
+            sendMessage(context, newText, imageUri)
+        }
+    }
+
+    fun regenerateResponse(context: Context, modelMessage: ChatMessage) {
+        if (_isSending.value) return
+        viewModelScope.launch {
+            val allMsgs = chatRepository.getMessagesForThread(modelMessage.threadId).first()
+            val idx = allMsgs.indexOfFirst { it.id == modelMessage.id }
+            val precedingUser = if (idx > 0) {
+                allMsgs.subList(0, idx).lastOrNull { it.role == "user" }
+            } else null
+            if (precedingUser != null) {
+                chatRepository.deleteMessagesFrom(modelMessage.threadId, precedingUser.id)
+                val imageUri = precedingUser.imageUri?.takeIf { it.isNotBlank() }?.let { Uri.parse(it) }
+                sendMessage(context, precedingUser.text, imageUri)
+            }
+        }
+    }
+
     fun sendMessage(context: Context, rawText: String, attachedImageUri: Uri? = null) {
         val text = rawText.trim()
         if (text.isBlank() && attachedImageUri == null) return

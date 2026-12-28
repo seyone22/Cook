@@ -19,6 +19,7 @@ interface ChatRepository {
     suspend fun insertMessage(message: ChatMessage): Long
     suspend fun updateMessage(message: ChatMessage)
     suspend fun clearMessagesForThread(threadId: Long)
+    suspend fun deleteMessagesFrom(threadId: Long, fromMessageId: Long)
     fun getMessagesForThread(threadId: Long): Flow<List<ChatMessage>>
 
     suspend fun insertMemory(memory: KitchenMemory): Long
@@ -42,6 +43,8 @@ class OfflineChatRepository(private val chatDao: ChatDao) : ChatRepository {
     override suspend fun insertMessage(message: ChatMessage): Long = chatDao.insertMessage(message)
     override suspend fun updateMessage(message: ChatMessage) = chatDao.updateMessage(message)
     override suspend fun clearMessagesForThread(threadId: Long) = chatDao.clearMessagesForThread(threadId)
+    override suspend fun deleteMessagesFrom(threadId: Long, fromMessageId: Long) =
+        chatDao.deleteMessagesFrom(threadId, fromMessageId)
     override fun getMessagesForThread(threadId: Long): Flow<List<ChatMessage>> =
         chatDao.getMessagesForThread(threadId)
 

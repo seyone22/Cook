@@ -7,12 +7,15 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.speech.RecognizerIntent
+import android.speech.tts.TextToSpeech
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -40,6 +43,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
@@ -57,8 +61,12 @@ import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.Psychology
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.RestaurantMenu
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.ShoppingBag
+import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.CircularProgressIndicator
@@ -87,6 +95,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -158,6 +167,25 @@ fun CookChatScreen(
     var showRecipePicker by remember { mutableStateOf(false) }
     var showShoppingListPicker by remember { mutableStateOf(false) }
     var threadToDelete by remember { mutableStateOf<ChatThread?>(null) }
+    var editingUserMessage by remember { mutableStateOf<ChatMessage?>(null) }
+    var speakingMessageId by remember { mutableStateOf<Long?>(null) }
+
+    val tts = remember(context) {
+        var instance: TextToSpeech? = null
+        instance = TextToSpeech(context.applicationContext) { status ->
+            if (status == TextToSpeech.SUCCESS) {
+                instance?.language = java.util.Locale.getDefault()
+            }
+        }
+        instance
+    }
+
+    DisposableEffect(tts) {
+        onDispose {
+            tts.stop()
+            tts.shutdown()
+        }
+    }
 
     LaunchedEffect(initialRecipeId, initialShoppingListId, initialScale) {
         if (!initialRecipeId.isNullOrBlank() || (initialShoppingListId != null && initialShoppingListId > 0L)) {
@@ -480,6 +508,45 @@ fun CookChatScreen(
                         .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime))
                         .padding(horizontal = 12.dp, vertical = 8.dp)
                 ) {
+                    editingUserMessage?.let { editing ->
+                        Surface(
+                            color = MaterialTheme.colorScheme.secondaryContainer,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(bottom = 6.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(15.dp))
+                                    Text(
+                                        text = "Editing message",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                IconButton(
+                                    onClick = {
+                                        editingUserMessage = null
+                                        inputText = ""
+                                    },
+                                    modifier = Modifier.size(24.dp)
+                                ) {
+                                    Icon(Icons.Default.Close, contentDescription = "Cancel edit", modifier = Modifier.size(16.dp))
+                                }
+                            }
+                        }
+                    }
+
                     // Pending photo thumbnail
                     pendingImageUri?.let { uri ->
                         Row(
@@ -590,7 +657,13 @@ fun CookChatScreen(
                                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
                                 keyboardActions = KeyboardActions(onSend = {
                                     if (inputText.isNotBlank() || pendingImageUri != null) {
-                                        viewModel.sendMessage(context, inputText, pendingImageUri)
+                                        val editing = editingUserMessage
+                                        if (editing != null) {
+                                            viewModel.editAndResend(context, editing, inputText)
+                                            editingUserMessage = null
+                                        } else {
+                                            viewModel.sendMessage(context, inputText, pendingImageUri)
+                                        }
                                         inputText = ""
                                         pendingImageUri = null
                                     }
@@ -619,7 +692,13 @@ fun CookChatScreen(
                                 FilledIconButton(
                                     enabled = !uiState.isSending,
                                     onClick = {
-                                        viewModel.sendMessage(context, inputText, pendingImageUri)
+                                        val editing = editingUserMessage
+                                        if (editing != null) {
+                                            viewModel.editAndResend(context, editing, inputText)
+                                            editingUserMessage = null
+                                        } else {
+                                            viewModel.sendMessage(context, inputText, pendingImageUri)
+                                        }
                                         inputText = ""
                                         pendingImageUri = null
                                     },
@@ -815,6 +894,7 @@ fun CookChatScreen(
                         }
                     }
                 } else {
+                    Box(modifier = Modifier.fillMaxSize()) {
                     LazyColumn(
                         state = listState,
                         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
@@ -827,10 +907,35 @@ fun CookChatScreen(
                                 savedMemories = viewModel.decodeSavedMemories(msg.savedMemoriesJson),
                                 suggestedTimers = viewModel.decodeSuggestedTimers(msg.suggestedTimersJson),
                                 richCards = viewModel.decodeRichCards(msg.richCardsJson),
+                                isSpeaking = speakingMessageId == msg.id,
                                 onCopy = { text ->
                                     val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                                     cm.setPrimaryClip(ClipData.newPlainText("Cook AI", text))
                                     Toast.makeText(context, "Copied", Toast.LENGTH_SHORT).show()
+                                },
+                                onShare = { text ->
+                                    val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                                        type = "text/plain"
+                                        putExtra(Intent.EXTRA_TEXT, text)
+                                    }
+                                    context.startActivity(Intent.createChooser(sendIntent, "Share via"))
+                                },
+                                onEditUserMessage = {
+                                    editingUserMessage = msg
+                                    inputText = msg.text
+                                },
+                                onRegenerate = {
+                                    viewModel.regenerateResponse(context, msg)
+                                },
+                                onToggleSpeak = { text ->
+                                    if (speakingMessageId == msg.id) {
+                                        tts.stop()
+                                        speakingMessageId = null
+                                    } else {
+                                        tts.stop()
+                                        tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "msg_${msg.id}")
+                                        speakingMessageId = msg.id
+                                    }
                                 },
                                 onStartTimer = { timer ->
                                     TimerService.addTimer(context, timer.seconds.toLong(), timer.label)
@@ -876,6 +981,35 @@ fun CookChatScreen(
                             }
                         }
                     }
+
+                    if (listState.canScrollForward) {
+                        Surface(
+                            onClick = {
+                                coroutineScope.launch {
+                                    if (uiState.messages.isNotEmpty()) {
+                                        listState.animateScrollToItem(uiState.messages.lastIndex)
+                                    }
+                                }
+                            },
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                            tonalElevation = 6.dp,
+                            shadowElevation = 4.dp,
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .padding(bottom = 10.dp)
+                                .size(38.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    Icons.Default.KeyboardArrowDown,
+                                    contentDescription = "Scroll to bottom",
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
+                        }
+                    }
+                    }
                 }
             }
         }
@@ -883,13 +1017,19 @@ fun CookChatScreen(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ChatMessageBubble(
     message: ChatMessage,
     savedMemories: List<String>,
     suggestedTimers: List<SuggestedTimer>,
     richCards: List<ChatRichCard>,
+    isSpeaking: Boolean,
     onCopy: (String) -> Unit,
+    onShare: (String) -> Unit,
+    onEditUserMessage: () -> Unit,
+    onRegenerate: () -> Unit,
+    onToggleSpeak: (String) -> Unit,
     onStartTimer: (SuggestedTimer) -> Unit,
     onToggleRichCardItem: (Int, Int) -> Unit,
     onOpenRecipe: (String) -> Unit,
@@ -901,6 +1041,7 @@ private fun ChatMessageBubble(
 ) {
     val isUser = message.role == "user"
     if (isUser) {
+        var showUserMenu by remember { mutableStateOf(false) }
         Column(
             modifier = Modifier.fillMaxWidth(),
             horizontalAlignment = Alignment.End
@@ -917,16 +1058,45 @@ private fun ChatMessageBubble(
                 )
             }
             if (message.text.isNotBlank()) {
-                Surface(
-                    color = MaterialTheme.colorScheme.surfaceContainerHighest,
-                    shape = RoundedCornerShape(20.dp),
-                    modifier = Modifier.widthIn(max = 300.dp)
-                ) {
-                    Text(
-                        text = message.text,
-                        style = MaterialTheme.typography.bodyMedium,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
-                    )
+                Box {
+                    Surface(
+                        color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                        shape = RoundedCornerShape(20.dp),
+                        modifier = Modifier
+                            .widthIn(max = 300.dp)
+                            .clip(RoundedCornerShape(20.dp))
+                            .combinedClickable(
+                                onClick = {},
+                                onLongClick = { showUserMenu = true }
+                            )
+                    ) {
+                        Text(
+                            text = message.text,
+                            style = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
+                        )
+                    }
+                    DropdownMenu(
+                        expanded = showUserMenu,
+                        onDismissRequest = { showUserMenu = false }
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text("Copy") },
+                            leadingIcon = { Icon(Icons.Default.ContentCopy, null) },
+                            onClick = {
+                                showUserMenu = false
+                                onCopy(message.text)
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Edit") },
+                            leadingIcon = { Icon(Icons.Default.Edit, null) },
+                            onClick = {
+                                showUserMenu = false
+                                onEditUserMessage()
+                            }
+                        )
+                    }
                 }
             }
         }
@@ -961,8 +1131,10 @@ private fun ChatMessageBubble(
                 }
             }
 
-            // Formatted assistant text (supports **bold** and bullet lines cleanly)
-            FormattedAssistantText(message.text)
+            // Formatted assistant text (selectable for partial copy)
+            SelectionContainer {
+                FormattedAssistantText(message.text)
+            }
 
             // Rich interactive cards (Recipes, Shopping Lists, Checklists, Directory, Delete Confirm)
             if (richCards.isNotEmpty()) {
@@ -999,20 +1171,55 @@ private fun ChatMessageBubble(
                 }
             }
 
-            // Action row (Copy)
+            // Action row (Share, Copy, Regenerate, Read Aloud)
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.padding(top = 2.dp)
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                modifier = Modifier.padding(top = 4.dp)
             ) {
                 IconButton(
+                    onClick = { onShare(message.text) },
+                    modifier = Modifier.size(34.dp)
+                ) {
+                    Icon(
+                        Icons.Default.Share,
+                        contentDescription = "Share",
+                        modifier = Modifier.size(17.dp),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                IconButton(
                     onClick = { onCopy(message.text) },
-                    modifier = Modifier.size(32.dp)
+                    modifier = Modifier.size(34.dp)
                 ) {
                     Icon(
                         Icons.Default.ContentCopy,
                         contentDescription = "Copy",
-                        modifier = Modifier.size(16.dp),
+                        modifier = Modifier.size(17.dp),
                         tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                IconButton(
+                    onClick = onRegenerate,
+                    modifier = Modifier.size(34.dp)
+                ) {
+                    Icon(
+                        Icons.Default.Refresh,
+                        contentDescription = "Regenerate",
+                        modifier = Modifier.size(17.dp),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Spacer(Modifier.weight(1f))
+                IconButton(
+                    onClick = { onToggleSpeak(message.text) },
+                    modifier = Modifier.size(34.dp)
+                ) {
+                    Icon(
+                        imageVector = if (isSpeaking) Icons.Default.Stop else Icons.Default.VolumeUp,
+                        contentDescription = if (isSpeaking) "Stop reading" else "Read aloud",
+                        modifier = Modifier.size(18.dp),
+                        tint = if (isSpeaking) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }
