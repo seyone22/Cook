@@ -14,6 +14,10 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -33,9 +37,11 @@ fun IngredientListItem(
 ) {
     val imageModel: Any? = when {
         image != null -> image.imagePath
+        ingredient.image.isNotBlank() -> ingredient.image
         !fallbackImageUrl.isNullOrBlank() -> fallbackImageUrl
         else -> null
     }
+    var imageFailed by remember(imageModel) { mutableStateOf(false) }
 
     Card(
         modifier = modifier.padding(6.dp),
@@ -46,11 +52,12 @@ fun IngredientListItem(
         elevation = CardDefaults.cardElevation(2.dp)
     ) {
         Column {
-            if (imageModel != null) {
+            if (imageModel != null && !imageFailed) {
                 AsyncImage(
                     model = imageModel,
                     contentScale = ContentScale.Crop,
                     contentDescription = ingredient.name,
+                    onError = { imageFailed = true },
                     modifier = Modifier
                         .fillMaxWidth()
                         .aspectRatio(1.2f)
@@ -79,7 +86,9 @@ fun IngredientListItem(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                if (!ingredient.category.isNullOrBlank()) {
+                if (!ingredient.category.isNullOrBlank() &&
+                    !ingredient.category.equals("Uncategorized", ignoreCase = true)
+                ) {
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
                         text = ingredient.category,

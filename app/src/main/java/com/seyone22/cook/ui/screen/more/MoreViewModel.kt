@@ -124,6 +124,7 @@ class MoreViewModel(
 
                 fun canonicalKey(name: String): String = name
                     .replace(Regex("\\([^)]*\\)"), " ")
+                    .replace(Regex("^of\\s+", RegexOption.IGNORE_CASE), "")
                     .replace(Regex("\\s+"), " ")
                     .trim()
                     .lowercase()
