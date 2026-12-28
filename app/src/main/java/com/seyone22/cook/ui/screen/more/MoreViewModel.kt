@@ -145,15 +145,9 @@ class MoreViewModel(
                 val allRecipeIngredients = recipeIngredientRepository.getAllRecipeIngredients().first().filterNotNull()
                 val allShoppingItems = shoppingListRepository.getAllItems().first().filterNotNull()
 
-                fun canonicalKey(name: String): String = name
-                    .replace(Regex("\\([^)]*\\)"), " ")
-                    .replace(Regex("^of\\s+", RegexOption.IGNORE_CASE), "")
-                    .replace(Regex("\\s+"), " ")
-                    .trim()
-                    .lowercase()
-
-                val groups = allIngredients.groupBy { canonicalKey(it.name) }
-                    .filterKeys { it.isNotBlank() }
+                val groups = allIngredients.groupBy {
+                    com.seyone22.cook.helper.IngredientMatcher.canonicalDedupeKey(it.name)
+                }.filterKeys { it.isNotBlank() }
 
                 var mergedCount = 0
                 for ((_, group) in groups) {
@@ -163,7 +157,7 @@ class MoreViewModel(
                         compareByDescending<com.seyone22.cook.data.model.Ingredient> { !it.foodDbId.isNullOrBlank() }
                             .thenByDescending { it.image.isNotBlank() }
                             .thenByDescending { it.comment.isNotBlank() }
-                            .thenBy { it.name.contains("(") }
+                            .thenBy { it.name.contains("(") || it.name.contains(" or ", ignoreCase = true) }
                             .thenBy { it.name.length }
                     )
                     val survivor = sorted.first()
@@ -171,11 +165,12 @@ class MoreViewModel(
 
                     // Clean survivor name & merge any missing metadata from duplicates
                     val cleanerName = group
-                        .map { it.name.replace(Regex("\\([^)]*\\)"), " ").replace(Regex("\\s+"), " ").trim() }
-                        .firstOrNull { it.isNotBlank() } ?: survivor.name
+                        .map { com.seyone22.cook.helper.IngredientMatcher.normalizeIngredientName(it.name) }
+                        .filter { it.isNotBlank() }
+                        .minByOrNull { it.length } ?: survivor.name
 
                     val mergedSurvivor = survivor.copy(
-                        name = if (survivor.name.contains("(")) cleanerName else survivor.name,
+                        name = if (survivor.name.contains("(") || survivor.name.startsWith("of ", ignoreCase = true)) cleanerName else survivor.name,
                         foodDbId = survivor.foodDbId ?: duplicates.firstNotNullOfOrNull { it.foodDbId?.takeIf { id -> id.isNotBlank() } },
                         image = survivor.image.ifBlank { duplicates.firstOrNull { it.image.isNotBlank() }?.image.orEmpty() },
                         comment = survivor.comment.ifBlank { duplicates.firstOrNull { it.comment.isNotBlank() }?.comment.orEmpty() },

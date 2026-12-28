@@ -258,14 +258,12 @@ object CookChatActionExecutor {
                         .filterNotNull().toMutableList()
 
                     action.shoppingItems.forEach { item ->
-                        val cleanedName = item.name
-                            .replace(Regex("\\([^)]*\\)"), " ")
-                            .replace(Regex("\\s+"), " ")
-                            .trim()
+                        val cleanedName = com.seyone22.cook.helper.IngredientMatcher.normalizeIngredientName(item.name)
                             .ifBlank { item.name.trim() }
+                        val itemKey = com.seyone22.cook.helper.IngredientMatcher.canonicalDedupeKey(cleanedName)
                         val ing = allIngredients.find {
-                            it.name.equals(cleanedName, ignoreCase = true) ||
-                                it.name.equals(item.name, ignoreCase = true)
+                            com.seyone22.cook.helper.IngredientMatcher.canonicalDedupeKey(it.name) == itemKey ||
+                                it.name.equals(cleanedName, ignoreCase = true)
                         } ?: Ingredient(id = UUID.randomUUID(), name = cleanedName).also {
                             container.ingredientRepository.insertIngredient(it)
                             allIngredients.add(it)

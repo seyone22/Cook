@@ -117,7 +117,8 @@ class IngredientsViewModel(
                 val detail = enrichAndFetchIngredientDetail(
                     ingredient = ingredient,
                     ingredientRepository = ingredientRepository,
-                    ingredientProductRepository = ingredientVariantRepository
+                    ingredientProductRepository = ingredientVariantRepository,
+                    forceRefresh = forceRefresh
                 )
                 if (detail != null) {
                     richCache[ingredient.id] = detail

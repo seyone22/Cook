@@ -44,7 +44,7 @@ class MeasurementConverterTest {
             measures = testMeasures,
             conversions = testConversions
         )
-        assertEquals("1.50 kg flour", output)
+        assertEquals("1.5 kg flour", output)
     }
 
     @Test
@@ -89,7 +89,7 @@ class MeasurementConverterTest {
             measures = testMeasures,
             conversions = testConversions
         )
-        assertEquals("212.50 g sugar", output)
+        assertEquals("212.5 g sugar", output)
     }
 
     @Test

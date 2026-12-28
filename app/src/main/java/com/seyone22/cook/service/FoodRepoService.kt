@@ -668,75 +668,86 @@ private fun normalizeFoodRepoImageUrl(raw: String?): String? {
     }
 }
 
-private fun isReasonableIngredientMatch(query: String, candidateName: String, aliases: List<String>): Boolean {
-    val cleanQ = query.lowercase().trim()
-    val namesToCheck = (listOf(candidateName) + aliases).map { it.lowercase().trim() }
-    if (namesToCheck.any { it == cleanQ || it.contains(cleanQ) || cleanQ.contains(it) }) return true
-    val qTokens = cleanQ.split(Regex("\\s+")).filter { it.length > 2 }
-    if (qTokens.isEmpty()) return false
-    return namesToCheck.any { cand ->
-        val cTokens = cand.split(Regex("\\s+"))
-        qTokens.any { qt -> cTokens.any { ct -> ct == qt || ct.startsWith(qt) || qt.startsWith(ct) } }
+private suspend fun resolveBestFoodRepoId(ingredientName: String): String? {
+    val queries = com.seyone22.cook.helper.IngredientMatcher.buildSearchQueries(ingredientName)
+    if (queries.isEmpty()) return null
+
+    fun bestScoredCandidate(results: List<JsonObject>, query: String): Pair<String, Int>? {
+        return results.mapNotNull { obj ->
+            val id = obj["id"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
+            val name = obj["name"]?.jsonPrimitive?.contentOrNull.orEmpty()
+            val aliases = obj["aliases"]?.jsonArray?.mapNotNull { it.jsonPrimitive.contentOrNull }.orEmpty()
+            val score = com.seyone22.cook.helper.IngredientMatcher.scoreCandidateMatch(query, name, aliases)
+            if (score >= com.seyone22.cook.helper.IngredientMatcher.MIN_ACCEPTABLE_SCORE) id to score else null
+        }.maxByOrNull { it.second }
     }
+
+    // 1. Lexical search across ordered queries (exact/singular/alternative/base)
+    for (q in queries) {
+        val lexRes = client.get("https://food.seyone.dev/api/ingredients") {
+            parameter("query", q)
+            parameter("limit", 10)
+            accept(ContentType.Application.Json)
+        }
+        val lexRoot = Json.parseToJsonElement(lexRes.bodyAsText()).jsonObject
+        val lexResults = lexRoot["results"]?.jsonArray.orEmpty().mapNotNull { runCatching { it.jsonObject }.getOrNull() }
+        val best = bestScoredCandidate(lexResults, q)
+        if (best != null) return best.first
+    }
+
+    // 2. Vector fallback only if lexical search had no acceptable match, still strictly scored
+    val primaryQuery = queries.first()
+    val vecRes = client.get("https://food.seyone.dev/api/ingredients/vector") {
+        parameter("query", primaryQuery)
+        parameter("includeProducts", false)
+        parameter("limit", 5)
+        accept(ContentType.Application.Json)
+    }
+    val vecRoot = Json.parseToJsonElement(vecRes.bodyAsText()).jsonObject
+    val vecResults = vecRoot["results"]?.jsonArray.orEmpty().mapNotNull { runCatching { it.jsonObject }.getOrNull() }
+    return bestScoredCandidate(vecResults, primaryQuery)?.first
 }
 
 suspend fun enrichAndFetchIngredientDetail(
     ingredient: Ingredient,
     ingredientRepository: IngredientRepository,
-    ingredientProductRepository: IngredientVariantRepository
+    ingredientProductRepository: IngredientVariantRepository,
+    forceRefresh: Boolean = false
 ): FoodRepoRichDetail? = withContext(Dispatchers.IO) {
     runCatching {
-        val cleanQuery = cleanIngredientQuery(ingredient.name)
         var resolvedId = ingredient.foodDbId?.takeIf { it.isNotBlank() }
-
-        // If we already had a foodDbId, verify it wasn't a bad previous vector match? Keep if valid; otherwise resolve cleanly:
-        if (resolvedId == null && cleanQuery.isNotBlank()) {
-            // 1. Fast lexical search first (avoids slow & fuzzy vector mismatches like nutmeg -> curry powder)
-            val lexRes = client.get("https://food.seyone.dev/api/ingredients") {
-                parameter("query", cleanQuery)
-                parameter("limit", 8)
-                accept(ContentType.Application.Json)
-            }
-            val lexRoot = Json.parseToJsonElement(lexRes.bodyAsText()).jsonObject
-            val lexResults = lexRoot["results"]?.jsonArray.orEmpty().mapNotNull { runCatching { it.jsonObject }.getOrNull() }
-
-            val exactOrBestLex = lexResults.firstOrNull { obj ->
-                val name = obj["name"]?.jsonPrimitive?.contentOrNull.orEmpty()
-                val aliases = obj["aliases"]?.jsonArray?.mapNotNull { it.jsonPrimitive.contentOrNull }.orEmpty()
-                name.equals(cleanQuery, ignoreCase = true) || aliases.any { it.equals(cleanQuery, ignoreCase = true) }
-            } ?: lexResults.firstOrNull { obj ->
-                val name = obj["name"]?.jsonPrimitive?.contentOrNull.orEmpty()
-                val aliases = obj["aliases"]?.jsonArray?.mapNotNull { it.jsonPrimitive.contentOrNull }.orEmpty()
-                isReasonableIngredientMatch(cleanQuery, name, aliases)
-            }
-
-            resolvedId = exactOrBestLex?.get("id")?.jsonPrimitive?.contentOrNull
-
-            // 2. Fall back to vector search only if lexical search had no match, and validate token overlap
-            if (resolvedId == null) {
-                val vecRes = client.get("https://food.seyone.dev/api/ingredients/vector") {
-                    parameter("query", cleanQuery)
-                    parameter("includeProducts", false)
-                    parameter("limit", 3)
-                    accept(ContentType.Application.Json)
-                }
-                val vecRoot = Json.parseToJsonElement(vecRes.bodyAsText()).jsonObject
-                val vecResults = vecRoot["results"]?.jsonArray.orEmpty().mapNotNull { runCatching { it.jsonObject }.getOrNull() }
-                val validVec = vecResults.firstOrNull { obj ->
-                    val name = obj["name"]?.jsonPrimitive?.contentOrNull.orEmpty()
-                    val aliases = obj["aliases"]?.jsonArray?.mapNotNull { it.jsonPrimitive.contentOrNull }.orEmpty()
-                    isReasonableIngredientMatch(cleanQuery, name, aliases)
-                }
-                resolvedId = validVec?.get("id")?.jsonPrimitive?.contentOrNull
-            }
+        if (resolvedId == null) {
+            resolvedId = resolveBestFoodRepoId(ingredient.name)
         }
-
         if (resolvedId.isNullOrBlank()) return@runCatching null
 
-        val detailRes = client.get("https://food.seyone.dev/api/ingredients/$resolvedId") {
+        var detailRes = client.get("https://food.seyone.dev/api/ingredients/$resolvedId") {
             parameter("includeProducts", true)
             accept(ContentType.Application.Json)
         }
+        var root = Json.parseToJsonElement(detailRes.bodyAsText()).jsonObject
+        var ingJson = root["ingredient"]?.jsonObject ?: root
+
+        // Self-heal stale/wrong foodDbId (e.g. "Green apples" previously mapped to "Ice apple")
+        val initialName = ingJson["name"]?.jsonPrimitive?.contentOrNull.orEmpty()
+        val initialAliases = ingJson["aliases"]?.jsonArray?.mapNotNull { it.jsonPrimitive.contentOrNull }.orEmpty()
+        val primaryQuery = com.seyone22.cook.helper.IngredientMatcher.buildSearchQueries(ingredient.name).firstOrNull() ?: ingredient.name
+        if (initialName.isNotBlank() &&
+            com.seyone22.cook.helper.IngredientMatcher.scoreCandidateMatch(primaryQuery, initialName, initialAliases) <
+            com.seyone22.cook.helper.IngredientMatcher.MIN_ACCEPTABLE_SCORE
+        ) {
+            val betterId = resolveBestFoodRepoId(ingredient.name)
+            if (!betterId.isNullOrBlank() && betterId != resolvedId) {
+                resolvedId = betterId
+                detailRes = client.get("https://food.seyone.dev/api/ingredients/$resolvedId") {
+                    parameter("includeProducts", true)
+                    accept(ContentType.Application.Json)
+                }
+                root = Json.parseToJsonElement(detailRes.bodyAsText()).jsonObject
+                ingJson = root["ingredient"]?.jsonObject ?: root
+            }
+        }
+
         val priceRes = runCatching {
             client.get("https://food.seyone.dev/api/ingredients/$resolvedId/price") {
                 parameter("country", "LK")
@@ -744,8 +755,6 @@ suspend fun enrichAndFetchIngredientDetail(
             }
         }.getOrNull()
 
-        val root = Json.parseToJsonElement(detailRes.bodyAsText()).jsonObject
-        val ingJson = root["ingredient"]?.jsonObject ?: root
         val priceRoot = priceRes?.let { runCatching { Json.parseToJsonElement(it.bodyAsText()).jsonObject }.getOrNull() }
 
         val canonicalName = ingJson["name"]?.jsonPrimitive?.contentOrNull ?: ingredient.name
