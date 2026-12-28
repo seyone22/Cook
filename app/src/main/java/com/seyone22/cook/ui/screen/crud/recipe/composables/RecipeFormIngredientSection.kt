@@ -145,13 +145,14 @@ private fun IngredientInputCard(
                             style = MaterialTheme.typography.labelMedium,
                             color = if (isLinked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
                         )
-                        if (!ingredient.notes.isNullOrBlank()) {
-                            Text(
-                                text = " • ${ingredient.notes}",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
+                    }
+                    if (!ingredient.notes.isNullOrBlank()) {
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = ingredient.notes!!,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
                 }
 
