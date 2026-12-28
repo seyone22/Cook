@@ -208,7 +208,9 @@ fun IngredientsScreen(
                         val ingredient = processedList[idx]
                         val manualImage = images.find { img -> img!!.ingredientId == ingredient.id }
                         val fallbackImageUrl = if (manualImage == null && !ingredient.foodDbId.isNullOrBlank()) {
-                            variants.find { v -> v?.ingredientId == ingredient.foodDbId }?.image
+                            variants.firstOrNull { v ->
+                                v?.ingredientId == ingredient.foodDbId && !v.image.isNullOrBlank()
+                            }?.image
                         } else null
 
                         IngredientListItem(

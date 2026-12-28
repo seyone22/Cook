@@ -403,9 +403,15 @@ fun IngredientDetails(ingredient: Ingredient, rich: FoodRepoRichDetail? = null) 
                     style = MaterialTheme.typography.titleSmall,
                     color = MaterialTheme.colorScheme.primary
                 )
-                if (!comment.isNullOrBlank()) {
+                val cleanComment = comment?.let {
+                    androidx.core.text.HtmlCompat.fromHtml(
+                        it,
+                        androidx.core.text.HtmlCompat.FROM_HTML_MODE_COMPACT
+                    ).toString().trim()
+                }
+                if (!cleanComment.isNullOrBlank()) {
                     Text(
-                        text = comment,
+                        text = cleanComment,
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurface
                     )

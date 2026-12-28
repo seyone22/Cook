@@ -542,9 +542,7 @@ suspend fun updateIngredient(
                     is JsonPrimitive -> srcEl.contentOrNull ?: ""
                     else -> ""
                 }
-                val url = prod["url"]?.jsonPrimitive?.contentOrNull
-                val imageUrl = prod["image"]?.jsonPrimitive?.contentOrNull
-                    ?.takeIf { it.startsWith("http") } ?: ""
+                val imageUrl = extractProductImageUrl(prod) ?: ""
 
                 if (updatedIngredient.foodDbId === null) {
                     throw Exception("FUUUUUUUUCK")
