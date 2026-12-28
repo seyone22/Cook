@@ -55,6 +55,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Mic
@@ -63,12 +64,16 @@ import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.Psychology
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.RestaurantMenu
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.ShoppingBag
+import androidx.compose.material.icons.filled.ShoppingBasket
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
+import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.DropdownMenu
@@ -110,6 +115,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -131,7 +137,9 @@ import com.seyone22.cook.data.model.SuggestedTimer
 import com.seyone22.cook.service.TimerService
 import com.seyone22.cook.ui.AppViewModelProvider
 import com.seyone22.cook.ui.navigation.NavigationDestination
+import com.seyone22.cook.ui.screen.home.HomeDestination
 import com.seyone22.cook.ui.screen.home.detail.RecipeDetailDestination
+import com.seyone22.cook.ui.screen.ingredients.IngredientsDestination
 import com.seyone22.cook.ui.screen.shoppingList.detail.ShoppingListDetailDestination
 import kotlinx.coroutines.launch
 import java.io.File
@@ -153,6 +161,7 @@ fun CookChatScreen(
 ) {
     val uiState by viewModel.uiState.collectAsState()
     val context = LocalContext.current
+    val keyboardController = LocalSoftwareKeyboardController.current
     val coroutineScope = rememberCoroutineScope()
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
     val listState = rememberLazyListState()
@@ -277,117 +286,239 @@ fun CookChatScreen(
     ModalNavigationDrawer(
         drawerState = drawerState,
         drawerContent = {
-            ModalDrawerSheet(modifier = Modifier.widthIn(max = 310.dp)) {
-                Spacer(Modifier.height(12.dp))
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
+            var drawerSearchVisible by remember { mutableStateOf(false) }
+            var drawerSearchQuery by remember { mutableStateOf("") }
+            var drawerFilter by remember { mutableStateOf("All") } // All, Recipes, Lists
+
+            val filteredThreads = remember(uiState.threads, drawerSearchQuery, drawerFilter) {
+                uiState.threads.filter { t ->
+                    val matchesQuery = drawerSearchQuery.isBlank() ||
+                        t.title.contains(drawerSearchQuery, ignoreCase = true)
+                    val matchesFilter = when (drawerFilter) {
+                        "Recipes" -> t.groundedRecipeId != null
+                        "Lists" -> t.groundedShoppingListId != null
+                        else -> true
+                    }
+                    matchesQuery && matchesFilter
+                }
+            }
+
+            ModalDrawerSheet(
+                modifier = Modifier.widthIn(max = 316.dp),
+                drawerContainerColor = MaterialTheme.colorScheme.surfaceContainerLow
+            ) {
+                Column(modifier = Modifier.fillMaxSize()) {
+                    // Header: Cook AI + Search + Close
                     Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 20.dp, end = 8.dp, top = 12.dp, bottom = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Icon(
-                            Icons.Default.AutoAwesome,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary
-                        )
                         Text(
                             text = "Cook AI",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface
                         )
-                    }
-                    TextButton(onClick = {
-                        viewModel.startNewChat()
-                        coroutineScope.launch { drawerState.close() }
-                    }) {
-                        Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text("New")
-                    }
-                }
-
-                HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
-
-                Text(
-                    text = "Recent Chats",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
-                )
-
-                LazyColumn(
-                    modifier = Modifier.weight(1f),
-                    contentPadding = PaddingValues(horizontal = 8.dp)
-                ) {
-                    if (uiState.threads.isEmpty()) {
-                        item {
-                            Text(
-                                text = "No conversations yet. Start a chat to ask about recipes, bakes, or prices!",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(16.dp)
-                            )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            IconButton(onClick = {
+                                drawerSearchVisible = !drawerSearchVisible
+                                if (!drawerSearchVisible) drawerSearchQuery = ""
+                            }) {
+                                Icon(Icons.Default.Search, contentDescription = "Search chats")
+                            }
+                            IconButton(onClick = {
+                                coroutineScope.launch { drawerState.close() }
+                            }) {
+                                Icon(Icons.Default.Close, contentDescription = "Close sidebar")
+                            }
                         }
-                    } else {
-                        items(uiState.threads, key = { it.id }) { thread ->
-                            val isSelected = thread.id == uiState.activeThread?.id
-                            NavigationDrawerItem(
-                                label = {
-                                    Text(
-                                        text = thread.title,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                },
-                                selected = isSelected,
-                                onClick = {
-                                    viewModel.selectThread(thread.id)
-                                    coroutineScope.launch { drawerState.close() }
-                                },
-                                icon = {
-                                    Icon(
-                                        imageVector = when {
-                                            thread.groundedRecipeId != null -> Icons.Default.RestaurantMenu
-                                            thread.groundedShoppingListId != null -> Icons.Default.ShoppingBag
-                                            else -> Icons.Default.AutoAwesome
-                                        },
-                                        contentDescription = null,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                },
-                                badge = {
-                                    IconButton(
-                                        onClick = { threadToDelete = thread },
-                                        modifier = Modifier.size(28.dp)
-                                    ) {
-                                        Icon(
-                                            Icons.Default.Delete,
-                                            contentDescription = "Delete thread",
-                                            modifier = Modifier.size(16.dp)
-                                        )
+                    }
+
+                    if (drawerSearchVisible) {
+                        OutlinedTextField(
+                            value = drawerSearchQuery,
+                            onValueChange = { drawerSearchQuery = it },
+                            placeholder = { Text("Search chats...") },
+                            singleLine = true,
+                            shape = RoundedCornerShape(24.dp),
+                            trailingIcon = {
+                                if (drawerSearchQuery.isNotEmpty()) {
+                                    IconButton(onClick = { drawerSearchQuery = "" }) {
+                                        Icon(Icons.Default.Close, contentDescription = "Clear", modifier = Modifier.size(16.dp))
                                     }
                                 }
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 4.dp)
+                        )
+                    }
+
+                    // Quick App Shortcuts (Gemini-style Library / Tools list)
+                    NavigationDrawerItem(
+                        label = { Text("Recipes") },
+                        selected = false,
+                        icon = { Icon(Icons.Default.RestaurantMenu, contentDescription = null) },
+                        shape = RoundedCornerShape(28.dp),
+                        onClick = {
+                            coroutineScope.launch { drawerState.close() }
+                            navController.navigate(HomeDestination.route)
+                        },
+                        modifier = Modifier.padding(horizontal = 12.dp)
+                    )
+                    NavigationDrawerItem(
+                        label = { Text("Ingredients") },
+                        selected = false,
+                        icon = { Icon(Icons.Default.ShoppingBasket, contentDescription = null) },
+                        shape = RoundedCornerShape(28.dp),
+                        onClick = {
+                            coroutineScope.launch { drawerState.close() }
+                            navController.navigate(IngredientsDestination.route)
+                        },
+                        modifier = Modifier.padding(horizontal = 12.dp)
+                    )
+                    NavigationDrawerItem(
+                        label = { Text("Shopping Lists") },
+                        selected = false,
+                        icon = { Icon(Icons.Default.ShoppingBag, contentDescription = null) },
+                        shape = RoundedCornerShape(28.dp),
+                        onClick = {
+                            coroutineScope.launch { drawerState.close() }
+                            navController.navigate("Shopping List")
+                        },
+                        modifier = Modifier.padding(horizontal = 12.dp)
+                    )
+                    NavigationDrawerItem(
+                        label = { Text("Kitchen Memory (${uiState.memories.size})") },
+                        selected = false,
+                        icon = { Icon(Icons.Default.Psychology, contentDescription = null) },
+                        shape = RoundedCornerShape(28.dp),
+                        onClick = {
+                            coroutineScope.launch { drawerState.close() }
+                            navController.navigate(KitchenMemoryDestination.route)
+                        },
+                        modifier = Modifier.padding(horizontal = 12.dp)
+                    )
+
+                    HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+
+                    // Recent Chats header + Filter toggle
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 20.dp, end = 8.dp, bottom = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = if (drawerFilter == "All") "All" else "Filtered: $drawerFilter",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        IconButton(onClick = {
+                            drawerFilter = when (drawerFilter) {
+                                "All" -> "Recipes"
+                                "Recipes" -> "Lists"
+                                else -> "All"
+                            }
+                        }) {
+                            Icon(
+                                Icons.Default.FilterList,
+                                contentDescription = "Filter chats",
+                                tint = if (drawerFilter != "All") MaterialTheme.colorScheme.primary
+                                else MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                     }
-                }
 
-                HorizontalDivider()
-                NavigationDrawerItem(
-                    label = { Text("Kitchen Memory (${uiState.memories.size})") },
-                    selected = false,
-                    icon = { Icon(Icons.Default.Psychology, contentDescription = null) },
-                    onClick = {
-                        coroutineScope.launch { drawerState.close() }
-                        navController.navigate(KitchenMemoryDestination.route)
-                    },
-                    modifier = Modifier.padding(8.dp)
-                )
+                    LazyColumn(
+                        modifier = Modifier.weight(1f),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
+                    ) {
+                        if (filteredThreads.isEmpty()) {
+                            item {
+                                Text(
+                                    text = if (drawerSearchQuery.isNotBlank() || drawerFilter != "All") {
+                                        "No matching conversations."
+                                    } else {
+                                        "No conversations yet. Start a chat to ask about recipes, bakes, or prices!"
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(16.dp)
+                                )
+                            }
+                        } else {
+                            items(filteredThreads, key = { it.id }) { thread ->
+                                val isSelected = thread.id == uiState.activeThread?.id
+                                NavigationDrawerItem(
+                                    label = {
+                                        Text(
+                                            text = thread.title,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    },
+                                    selected = isSelected,
+                                    shape = RoundedCornerShape(28.dp),
+                                    onClick = {
+                                        viewModel.selectThread(thread.id)
+                                        coroutineScope.launch { drawerState.close() }
+                                    },
+                                    badge = {
+                                        IconButton(
+                                            onClick = { threadToDelete = thread },
+                                            modifier = Modifier.size(28.dp)
+                                        ) {
+                                            Icon(
+                                                Icons.Default.Delete,
+                                                contentDescription = "Delete thread",
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                        }
+                                    }
+                                )
+                            }
+                        }
+                    }
+
+                    // Bottom bar: Settings button + primary Chat pill button
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        FilledIconButton(
+                            onClick = {
+                                coroutineScope.launch { drawerState.close() }
+                                navController.navigate("Settings/General")
+                            },
+                            colors = IconButtonDefaults.filledIconButtonColors(
+                                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
+                            )
+                        ) {
+                            Icon(Icons.Default.Settings, contentDescription = "Settings")
+                        }
+
+                        Button(
+                            onClick = {
+                                viewModel.startNewChat()
+                                coroutineScope.launch { drawerState.close() }
+                            },
+                            shape = RoundedCornerShape(28.dp),
+                            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp)
+                        ) {
+                            Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text("Chat")
+                        }
+                    }
+                }
             }
         }
     ) {
@@ -413,7 +544,10 @@ fun CookChatScreen(
                         containerColor = Color.Transparent
                     ),
                     navigationIcon = {
-                        IconButton(onClick = { coroutineScope.launch { drawerState.open() } }) {
+                        IconButton(onClick = {
+                            keyboardController?.hide()
+                            coroutineScope.launch { drawerState.open() }
+                        }) {
                             Icon(Icons.Default.Menu, contentDescription = "Threads")
                         }
                     },
