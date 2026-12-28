@@ -115,6 +115,7 @@ import coil.compose.AsyncImage
 import com.seyone22.cook.R
 import com.seyone22.cook.data.model.ChatMessage
 import com.seyone22.cook.data.model.ChatRichCard
+import com.seyone22.cook.data.model.ChatThread
 import com.seyone22.cook.data.model.Recipe
 import com.seyone22.cook.data.model.ShoppingList
 import com.seyone22.cook.data.model.SuggestedTimer
@@ -156,6 +157,7 @@ fun CookChatScreen(
     var showAttachMenu by remember { mutableStateOf(false) }
     var showRecipePicker by remember { mutableStateOf(false) }
     var showShoppingListPicker by remember { mutableStateOf(false) }
+    var threadToDelete by remember { mutableStateOf<ChatThread?>(null) }
 
     LaunchedEffect(initialRecipeId, initialShoppingListId, initialScale) {
         if (!initialRecipeId.isNullOrBlank() || (initialShoppingListId != null && initialShoppingListId > 0L)) {
@@ -213,6 +215,29 @@ fun CookChatScreen(
             onSelect = { list ->
                 viewModel.attachShoppingList(list.id)
                 showShoppingListPicker = false
+            }
+        )
+    }
+
+    threadToDelete?.let { target ->
+        AlertDialog(
+            onDismissRequest = { threadToDelete = null },
+            title = { Text("Delete chat?") },
+            text = { Text("Delete \"${target.title}\"? This cannot be undone.") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        viewModel.deleteThread(target)
+                        threadToDelete = null
+                    }
+                ) {
+                    Text("Delete", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { threadToDelete = null }) {
+                    Text("Cancel")
+                }
             }
         )
     }
@@ -305,7 +330,7 @@ fun CookChatScreen(
                                 },
                                 badge = {
                                     IconButton(
-                                        onClick = { viewModel.deleteThread(thread) },
+                                        onClick = { threadToDelete = thread },
                                         modifier = Modifier.size(28.dp)
                                     ) {
                                         Icon(
