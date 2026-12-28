@@ -54,12 +54,12 @@ fun HeaderImage(
             modifier = modifier
                 .fillMaxWidth()
                 .padding(top = 8.dp, bottom = 8.dp)
-                .height(148.dp)
+                .height(116.dp)
         ) {
             Box(
                 modifier = Modifier
                     .background(gradient)
-                    .padding(20.dp),
+                    .padding(16.dp),
                 contentAlignment = Alignment.CenterStart
             ) {
                 Row(

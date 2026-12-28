@@ -197,14 +197,23 @@ fun InstructionList(
     onTimerClick: (Long) -> Unit = {}
 ) {
     val clipboardManager: ClipboardManager = LocalClipboardManager.current
+    val sectionedGroups = sections.mapNotNull { section ->
+        val items = list.filter { it != null && it.sectionId == section?.sectionNumber }
+        if (items.isNotEmpty()) (section?.name ?: "Instructions") to items else null
+    }
+    val orphanInstructions = list.filter { inst ->
+        inst != null && sections.none { it?.sectionNumber == inst.sectionId }
+    }
+    val displayGroups = buildList {
+        addAll(sectionedGroups)
+        if (orphanInstructions.isNotEmpty()) {
+            add((if (sectionedGroups.isEmpty()) "Instructions" else "Other Steps") to orphanInstructions)
+        }
+    }
 
     Column(modifier = modifier.padding(0.dp)) {
-        sections.forEach { section ->
-            // Filter instructions for this section
-            val sectionInstructions = list.filter { it?.sectionId == section?.sectionNumber }
-
-            if (sectionInstructions.isNotEmpty()) {
-                ElevatedCard(
+        displayGroups.forEach { (sectionTitle, sectionInstructions) ->
+            ElevatedCard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(vertical = 8.dp),
@@ -219,7 +228,7 @@ fun InstructionList(
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Text(
-                                text = section?.name ?: "",
+                                text = sectionTitle,
                                 style = MaterialTheme.typography.titleMedium,
                                 color = MaterialTheme.colorScheme.primary
                             )
@@ -246,7 +255,7 @@ fun InstructionList(
                                     ) {
                                         Box(contentAlignment = Alignment.Center) {
                                             Text(
-                                                text = "${(instruction?.stepNumber ?: 0) + 1}",
+                                                text = "${instruction?.stepNumber ?: (index + 1)}",
                                                 style = MaterialTheme.typography.bodyMedium,
                                                 color = MaterialTheme.colorScheme.onSecondaryContainer,
                                             )
@@ -308,7 +317,6 @@ fun InstructionList(
                         }
                     }
                 }
-            }
         }
     }
 }

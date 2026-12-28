@@ -4,7 +4,45 @@ import com.seyone22.cook.data.model.Measure
 import com.seyone22.cook.data.model.MeasureConversion
 import com.seyone22.cook.data.model.MeasureType
 
+enum class UnitSystem(val label: String) {
+    ORIGINAL("Original"),
+    METRIC("Metric"),
+    IMPERIAL("Imperial")
+}
+
 object MeasurementConverter {
+
+    fun formatQuantity(value: Double): String {
+        if (value % 1.0 == 0.0) return value.toInt().toString()
+        val formatted = String.format(java.util.Locale.US, "%.2f", value)
+        return formatted.trimEnd('0').trimEnd('.')
+    }
+
+    fun formatScaledQuantityOnly(
+        ingredientName: String,
+        quantity: Double,
+        unit: String,
+        scale: Double,
+        unitSystem: UnitSystem,
+        measures: List<Measure>,
+        conversions: List<MeasureConversion>
+    ): String {
+        val scaledQuantity = quantity * scale
+        if (scaledQuantity <= 0.0) {
+            val formattedQty = formatQuantity(scaledQuantity)
+            return "$formattedQty ${pluralize(unit, scaledQuantity)}".trim()
+        }
+
+        if (unitSystem == UnitSystem.ORIGINAL) {
+            val displayQty = formatQuantity(scaledQuantity)
+            return "$displayQty ${pluralize(unit, scaledQuantity)}".trim()
+        }
+
+        val toMetric = unitSystem == UnitSystem.METRIC
+        val converted = convert(scaledQuantity, unit, toMetric, ingredientName, measures, conversions)
+        val displayQty = formatQuantity(converted.first)
+        return "$displayQty ${pluralize(converted.second, converted.first)}".trim()
+    }
 
     fun formatScaledQuantityOnly(
         ingredientName: String,
@@ -15,16 +53,15 @@ object MeasurementConverter {
         measures: List<Measure>,
         conversions: List<MeasureConversion>
     ): String {
-        val scaledQuantity = quantity * scale
-        if (scaledQuantity <= 0.0) {
-            val formattedQty = if (scaledQuantity % 1.0 == 0.0) scaledQuantity.toInt().toString() else scaledQuantity.toString()
-            return "$formattedQty ${pluralize(unit, scaledQuantity)}".trim()
-        }
-
-        // Try to perform unit conversion
-        val converted = convert(scaledQuantity, unit, toMetric, ingredientName, measures, conversions)
-        val displayQty = if (converted.first % 1.0 == 0.0) converted.first.toInt().toString() else String.format("%.2f", converted.first)
-        return "$displayQty ${pluralize(converted.second, converted.first)}".trim()
+        return formatScaledQuantityOnly(
+            ingredientName = ingredientName,
+            quantity = quantity,
+            unit = unit,
+            scale = scale,
+            unitSystem = if (toMetric) UnitSystem.METRIC else UnitSystem.IMPERIAL,
+            measures = measures,
+            conversions = conversions
+        )
     }
 
     fun formatScaledIngredient(
@@ -41,21 +78,22 @@ object MeasurementConverter {
     }
 
     private fun pluralize(unit: String, value: Double): String {
-        if (value <= 1.0) return unit
-        val clean = unit.lowercase()
+        val trimmed = unit.trim()
+        if (trimmed.isBlank() || value <= 1.0) return trimmed
+        val clean = trimmed.lowercase()
         return when (clean) {
             "cup" -> "cups"
             "teaspoon" -> "teaspoons"
             "tablespoon" -> "tablespoons"
             "ounce" -> "ounces"
             "pound" -> "pounds"
-            "tbsp" -> "tbsp"
-            "tsp" -> "tsp"
-            "g" -> "g"
-            "kg" -> "kg"
-            "ml" -> "ml"
-            "l" -> "l"
-            else -> if (clean.endsWith("s")) unit else unit + "s"
+            "pc" -> "pcs"
+            "pinch" -> "pinches"
+            "dash" -> "dashes"
+            "inch" -> "inches"
+            "box" -> "boxes"
+            "tbsp", "tsp", "g", "kg", "mg", "ml", "l", "oz", "fl oz", "fl. oz", "pcs", "lb" -> trimmed
+            else -> if (clean.endsWith("s")) trimmed else "${trimmed}s"
         }
     }
 
@@ -259,12 +297,25 @@ object MeasurementConverter {
     }
 
     private fun findMeasure(unitStr: String, measures: List<Measure>): Measure? {
-        val clean = unitStr.trim().lowercase()
+        val raw = unitStr.trim().lowercase()
+        val clean = when (raw) {
+            "grams", "gram" -> "g"
+            "kilograms", "kilogram" -> "kg"
+            "milliliters", "milliliter", "millilitres", "millilitre" -> "ml"
+            "liters", "liter", "litres", "litre" -> "l"
+            "tablespoons", "tablespoon" -> "tbsp"
+            "teaspoons", "teaspoon" -> "tsp"
+            "ounces", "ounce" -> "oz"
+            "pounds", "pound", "lbs" -> "lb"
+            else -> raw
+        }
         return measures.find {
             it.name.lowercase() == clean ||
             it.abbreviation.lowercase() == clean ||
             it.name.lowercase() + "s" == clean ||
-            it.abbreviation.lowercase() + "s" == clean
+            it.abbreviation.lowercase() + "s" == clean ||
+            it.name.lowercase() == raw ||
+            it.abbreviation.lowercase() == raw
         }
     }
 

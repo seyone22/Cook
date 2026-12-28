@@ -9,6 +9,7 @@ import com.seyone22.cook.data.AppContainer
 import com.seyone22.cook.data.model.ChatRichCard
 import com.seyone22.cook.data.model.Ingredient
 import com.seyone22.cook.data.model.Instruction
+import com.seyone22.cook.data.model.InstructionSection
 import com.seyone22.cook.data.model.Measure
 import com.seyone22.cook.data.model.MeasureType
 import com.seyone22.cook.data.model.Recipe
@@ -175,6 +176,8 @@ object CookChatActionExecutor {
                             .filterNotNull().forEach { container.recipeIngredientRepository.deleteRecipeIngredient(it) }
                         container.instructionRepository.getInstructionsForRecipe(targetUuid).first()
                             .filterNotNull().forEach { container.instructionRepository.deleteInstruction(it) }
+                        container.instructionSectionRepository.getSectionsForRecipe(targetUuid).first()
+                            .filterNotNull().forEach { container.instructionSectionRepository.deleteSection(it) }
                     } else {
                         container.recipeRepository.insertRecipe(recipeObj)
                     }
@@ -202,11 +205,21 @@ object CookChatActionExecutor {
                         )
                     }
 
+                    if (action.instructions.isNotEmpty()) {
+                        container.instructionSectionRepository.insertSection(
+                            InstructionSection(
+                                recipeId = targetUuid,
+                                sectionNumber = 1,
+                                name = "Instructions"
+                            )
+                        )
+                    }
+
                     action.instructions.forEachIndexed { idx, step ->
                         container.instructionRepository.insertInstruction(
                             Instruction(
                                 recipeId = targetUuid,
-                                sectionId = null,
+                                sectionId = 1,
                                 stepNumber = idx + 1,
                                 description = step
                             )

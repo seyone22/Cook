@@ -12,6 +12,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AttachMoney
+import androidx.compose.material.icons.filled.SwapHoriz
+import androidx.compose.material3.AssistChip
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ElevatedCard
@@ -38,8 +40,8 @@ import com.seyone22.cook.data.model.Ingredient
 import com.seyone22.cook.data.model.IngredientProduct
 import com.seyone22.cook.data.model.Measure
 import com.seyone22.cook.data.model.RecipeIngredient
-import com.seyone22.cook.ui.screen.home.HomeViewModel
-import com.seyone22.cook.ui.screen.home.detail.RecipeDetailViewModel
+import com.seyone22.cook.helper.MeasurementConverter
+import com.seyone22.cook.helper.UnitSystem
 import com.seyone22.cook.ui.screen.ingredients.detail.IngredientDetailDestination
 
 @Composable
@@ -53,17 +55,38 @@ fun IngredientsList(
     scaleFactor: Double,
     serves: Int,
     modifier: Modifier = Modifier,
-    ingredientPrices: Map<String, Double>, // <--- ADD THIS
-    toMetric: Boolean = true
+    ingredientPrices: Map<String, Double>,
+    toMetric: Boolean = false
 ) {
     var qtySelected by remember { mutableStateOf(true) }
+    var unitSystem by remember {
+        mutableStateOf(if (toMetric) UnitSystem.METRIC else UnitSystem.ORIGINAL)
+    }
 
     Column(modifier = modifier.padding(bottom = 16.dp)) {
 
         Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.End,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 6.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
         ) {
+            AssistChip(
+                onClick = {
+                    val entries = UnitSystem.entries
+                    unitSystem = entries[(unitSystem.ordinal + 1) % entries.size]
+                },
+                label = { Text("Units: ${unitSystem.label}") },
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Default.SwapHoriz,
+                        contentDescription = "Switch unit system",
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            )
+
             IconButton(onClick = { qtySelected = !qtySelected }) {
                 Icon(
                     imageVector = Icons.Default.AttachMoney,
@@ -87,12 +110,12 @@ fun IngredientsList(
                     }
 
                     val rawQuantity = recipeIngredient.quantity
-                    val formattedQtyStr = com.seyone22.cook.helper.MeasurementConverter.formatScaledQuantityOnly(
+                    val formattedQtyStr = MeasurementConverter.formatScaledQuantityOnly(
                         ingredientName = recipeIngredient.name,
                         quantity = rawQuantity,
                         unit = recipeIngredient.unit,
                         scale = scaleFactor,
-                        toMetric = toMetric,
+                        unitSystem = unitSystem,
                         measures = measures,
                         conversions = conversions
                     )
@@ -105,80 +128,73 @@ fun IngredientsList(
                             .padding(vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                            // Checkbox + Name
-                            Row(
-                                modifier = Modifier
-                                    .wrapContentWidth()
-                                    .padding(end = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Checkbox(
-                                    modifier = Modifier
-                                        .size(32.dp)
-                                        .padding(end = 8.dp),
-                                    enabled = true,
-                                    checked = checked.value,
-                                    onCheckedChange = { checked.value = !checked.value })
+                        Checkbox(
+                            modifier = Modifier
+                                .size(32.dp)
+                                .padding(end = 8.dp),
+                            enabled = true,
+                            checked = checked.value,
+                            onCheckedChange = { checked.value = !checked.value }
+                        )
 
-                                Text(
-                                    modifier = Modifier.clickable {
-                                        navController.navigate("${IngredientDetailDestination.route}/${recipeIngredient.ingredientId}")
-                                    },
-                                    text = recipeIngredient.name,
-                                    style = MaterialTheme.typography.bodyLarge.copy(
-                                        textDecoration = if (checked.value) TextDecoration.LineThrough else TextDecoration.None
-                                    ),
-                                    color = if (checked.value) MaterialTheme.colorScheme.onSurfaceVariant.copy(
-                                        alpha = 0.5f
-                                    )
-                                    else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-
-                            val color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.18f)
-
-                            Spacer(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(1.dp)
-                                    .drawBehind {
-                                        val strokeWidth = 2f
-                                        val dash = 2f
-                                        val gap = 8f
-                                        val y = 18f
-                                        drawLine(
-                                            color = color,
-                                            start = androidx.compose.ui.geometry.Offset(0f, y),
-                                            end = androidx.compose.ui.geometry.Offset(
-                                                size.width, y
-                                            ),
-                                            strokeWidth = strokeWidth,
-                                            cap = StrokeCap.Round,
-                                            pathEffect = PathEffect.dashPathEffect(
-                                                floatArrayOf(
-                                                    dash, gap
-                                                ), 0f
-                                            )
-                                        )
-                                    })
-
-                            // Quantity / Price
-                            Text(
-                                modifier = Modifier
-                                    .padding(start = 8.dp, end = 4.dp)
-                                    .wrapContentWidth()
-                                    .align(Alignment.CenterVertically),
-                                text = if (qtySelected) {
-                                    formattedQtyStr
-                                } else {
-                                    if (price > 0.0) "Rs. ${String.format("%.2f", price)}" else "—"
+                        Text(
+                            modifier = Modifier
+                                .weight(10f, fill = false)
+                                .padding(end = 8.dp)
+                                .clickable {
+                                    navController.navigate("${IngredientDetailDestination.route}/${recipeIngredient.ingredientId}")
                                 },
-                                style = MaterialTheme.typography.bodyLarge,
-                                color = MaterialTheme.colorScheme.onSurface
+                            text = recipeIngredient.name,
+                            style = MaterialTheme.typography.bodyLarge.copy(
+                                textDecoration = if (checked.value) TextDecoration.LineThrough else TextDecoration.None
+                            ),
+                            color = if (checked.value) MaterialTheme.colorScheme.onSurfaceVariant.copy(
+                                alpha = 0.5f
                             )
-                        }
+                            else MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+
+                        val color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.18f)
+
+                        Spacer(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(1.dp)
+                                .drawBehind {
+                                    val strokeWidth = 2f
+                                    val dash = 2f
+                                    val gap = 8f
+                                    val y = 0f
+                                    drawLine(
+                                        color = color,
+                                        start = androidx.compose.ui.geometry.Offset(0f, y),
+                                        end = androidx.compose.ui.geometry.Offset(size.width, y),
+                                        strokeWidth = strokeWidth,
+                                        cap = StrokeCap.Round,
+                                        pathEffect = PathEffect.dashPathEffect(
+                                            floatArrayOf(dash, gap), 0f
+                                        )
+                                    )
+                                }
+                        )
+
+                        // Quantity / Price
+                        Text(
+                            modifier = Modifier
+                                .padding(start = 8.dp, end = 4.dp)
+                                .wrapContentWidth()
+                                .align(Alignment.CenterVertically),
+                            text = if (qtySelected) {
+                                formattedQtyStr
+                            } else {
+                                if (price > 0.0) "Rs. ${String.format("%.2f", price)}" else "—"
+                            },
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
                 }
             }
         }
