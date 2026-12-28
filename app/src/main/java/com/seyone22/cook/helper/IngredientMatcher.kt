@@ -11,7 +11,7 @@ object IngredientMatcher {
     private val prepQualifiers = setOf(
         "chopped", "finely", "roughly", "diced", "sliced", "minced", "grated",
         "shredded", "crushed", "peeled", "cored", "seeded", "halved", "quartered",
-        "cubed", "melted", "softened", "chilled", "cold", "warm", "hot", "room",
+        "cubed", "melted", "softened", "chilled", "cold", "warm", "hot", "cooled", "room",
         "temperature", "sifted", "beaten", "whisked", "lightly", "toasted", "roasted",
         "cooked", "uncooked", "fresh", "dried", "frozen", "canned", "drained",
         "rinsed", "packed", "optional", "to", "taste", "for", "garnish", "dusting",
@@ -66,6 +66,7 @@ object IngredientMatcher {
         val t = token.lowercase().trim()
         if (t.length <= 3 || t in singularExceptions) return t
         return when {
+            t == "cookies" || t == "brownies" || t == "smoothies" || t == "veggies" || t == "calories" -> t.dropLast(1)
             t.endsWith("berries") -> t.dropLast(3) + "y"
             t.endsWith("ies") && t.length > 4 -> t.dropLast(3) + "y"
             t.endsWith("leaves") -> t.dropLast(3) + "f"
