@@ -186,8 +186,8 @@ class RecipeDetailViewModel(
 
         rData.ingredients.forEach { ri ->
             val baseIng = baseById[ri.ingredientId]
-            val foodId = ri.foodDbId?.takeIf { it.isNotBlank() }
-                ?: baseIng?.foodDbId?.takeIf { it.isNotBlank() }
+            val foodId = baseIng?.foodDbId?.takeIf { it.isNotBlank() }
+                ?: ri.foodDbId?.takeIf { it.isNotBlank() }
             val preferredUniqueId = baseIng?.preferredProductUniqueId?.takeIf { it.isNotBlank() }
             val selectedProduct = preferredUniqueId?.let {
                 ingredientVariantRepository.getIngredientProductByUniqueId(it).firstOrNull()
