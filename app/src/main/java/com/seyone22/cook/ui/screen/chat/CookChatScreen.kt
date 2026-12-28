@@ -1444,7 +1444,9 @@ private fun ChatMessageBubble(
 
 @Composable
 private fun FormattedAssistantText(raw: String) {
-    val annotated = remember(raw) {
+    val codeBg = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f)
+    val codeFg = MaterialTheme.colorScheme.onSurface
+    val annotated = remember(raw, codeBg, codeFg) {
         buildAnnotatedString {
             val lines = raw.lines()
             lines.forEachIndexed { lineIdx, line ->
@@ -1458,19 +1460,10 @@ private fun FormattedAssistantText(raw: String) {
                 val isHeading = line.startsWith("## ") || line.startsWith("### ")
                 if (isHeading) {
                     withStyle(SpanStyle(fontWeight = FontWeight.Bold)) {
-                        append(cleanLine)
+                        appendInlineFormatted(cleanLine, codeBg, codeFg)
                     }
                 } else {
-                    val parts = cleanLine.split("**")
-                    parts.forEachIndexed { idx, part ->
-                        if (idx % 2 == 1) {
-                            withStyle(SpanStyle(fontWeight = FontWeight.Bold)) {
-                                append(part)
-                            }
-                        } else {
-                            append(part)
-                        }
-                    }
+                    appendInlineFormatted(cleanLine, codeBg, codeFg)
                 }
                 if (lineIdx < lines.lastIndex) append("\n")
             }
@@ -1480,6 +1473,37 @@ private fun FormattedAssistantText(raw: String) {
         text = annotated,
         style = MaterialTheme.typography.bodyLarge
     )
+}
+
+private fun androidx.compose.ui.text.AnnotatedString.Builder.appendInlineFormatted(
+    text: String,
+    codeBg: Color,
+    codeFg: Color
+) {
+    val boldParts = text.split("**")
+    boldParts.forEachIndexed { boldIdx, boldSegment ->
+        val isBold = boldIdx % 2 == 1
+        val codeParts = boldSegment.split("`")
+        codeParts.forEachIndexed { codeIdx, segment ->
+            if (segment.isEmpty()) return@forEachIndexed
+            val isCode = codeIdx % 2 == 1 && codeParts.size > 2
+            val style = when {
+                isCode -> SpanStyle(
+                    fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                    fontWeight = if (isBold) FontWeight.Bold else FontWeight.Medium,
+                    background = codeBg,
+                    color = codeFg
+                )
+                isBold -> SpanStyle(fontWeight = FontWeight.Bold)
+                else -> null
+            }
+            if (style != null) {
+                withStyle(style) { append(segment) }
+            } else {
+                append(segment)
+            }
+        }
+    }
 }
 
 @Composable

@@ -537,10 +537,12 @@ object CookChatActionExecutor {
             var foodId = ri.foodDbId?.takeIf { it.isNotBlank() }
                 ?: baseIng?.foodDbId?.takeIf { it.isNotBlank() }
 
-            val hasExistingPrice = foodId != null &&
-                container.ingredientVariantRepository.getCheapestPriceForIngredient(foodId).firstOrNull() != null
+            val existingCheapest = foodId?.let {
+                container.ingredientVariantRepository.getCheapestPriceForIngredient(it).firstOrNull()
+            }
+            val hasValidExistingPrice = existingCheapest != null && (existingCheapest.price ?: 0.0) >= 15.0
 
-            if (baseIng != null && (foodId == null || !hasExistingPrice)) {
+            if (baseIng != null && (foodId == null || !hasValidExistingPrice)) {
                 enrichAndFetchIngredientDetail(
                     ingredient = baseIng,
                     ingredientRepository = container.ingredientRepository,
