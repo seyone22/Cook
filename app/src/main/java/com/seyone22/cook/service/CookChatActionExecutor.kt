@@ -316,9 +316,12 @@ object CookChatActionExecutor {
     suspend fun encodeImageToBase64(context: Context, uri: Uri): String? = withContext(Dispatchers.IO) {
         runCatching {
             val stream = context.contentResolver.openInputStream(uri) ?: return@runCatching null
-            val original = BitmapFactory.decodeStream(stream)
+            val decoded = BitmapFactory.decodeStream(stream)
             stream.close()
-            if (original == null) return@runCatching null
+            if (decoded == null) return@runCatching null
+            val original = context.contentResolver.openInputStream(uri)?.use { exifStream ->
+                com.seyone22.cook.helper.ImageStorageHelper.applyExifOrientation(decoded, exifStream)
+            } ?: decoded
 
             val maxDim = 1024
             val scaled = if (original.width > maxDim || original.height > maxDim) {
