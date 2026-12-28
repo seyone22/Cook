@@ -18,10 +18,12 @@ import com.seyone22.cook.data.model.ShoppingList
 import com.seyone22.cook.data.model.ShoppingListItem
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import java.time.Instant
 import java.time.LocalDateTime
+import java.util.Locale
 import java.util.UUID
 
 /**
@@ -352,5 +354,380 @@ object CookChatActionExecutor {
             scaled.compress(Bitmap.CompressFormat.JPEG, 82, baos)
             Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP)
         }.getOrNull()
+    }
+
+    /**
+     * Executes device-local multi-step agent actions (reading ungrounded recipes,
+     * running FoodRepo enrichment + proportional LKR cost verification, and deduplicating
+     * the ingredient library) and returns a structured report for the next LLM round.
+     */
+    suspend fun executeClientSteps(
+        container: AppContainer,
+        steps: List<CookChatClientStep>,
+        fallbackRecipeId: String? = null
+    ): String = withContext(Dispatchers.IO) {
+        if (steps.isEmpty()) return@withContext ""
+        val sb = StringBuilder()
+        sb.appendLine("[DEVICE_TOOL_RESULTS]")
+
+        for (step in steps) {
+            when (step.stepType) {
+                "READ_RECIPE" -> {
+                    val recipe = resolveRecipe(container, step.recipeId, step.recipeName)
+                    if (recipe == null) {
+                        sb.appendLine(
+                            "READ_RECIPE: Not found (recipeId=${step.recipeId ?: "null"}, recipeName=${step.recipeName ?: "null"})"
+                        )
+                    } else {
+                        sb.appendLine(formatRecipeForDeviceResult(container, recipe))
+                    }
+                }
+
+                "ENRICH_AND_VERIFY_PRICING" -> {
+                    val targetId = step.recipeId?.takeIf { it.isNotBlank() } ?: fallbackRecipeId
+                    val recipe = resolveRecipe(container, targetId, step.recipeName)
+                    if (recipe == null) {
+                        sb.appendLine(
+                            "ENRICH_AND_VERIFY_PRICING: Recipe not found (recipeId=${targetId ?: "null"}, recipeName=${step.recipeName ?: "null"})"
+                        )
+                    } else {
+                        sb.appendLine(enrichAndVerifyRecipePricing(container, recipe))
+                    }
+                }
+
+                "DEDUPE_INGREDIENTS" -> {
+                    val merged = deduplicateIngredients(
+                        ingredientRepository = container.ingredientRepository,
+                        recipeIngredientRepository = container.recipeIngredientRepository,
+                        shoppingListRepository = container.shoppingListRepository
+                    )
+                    sb.appendLine("DEDUPE_INGREDIENTS: Merged $merged duplicate ingredient(s).")
+                }
+
+                else -> {
+                    sb.appendLine("UNKNOWN_STEP: ${step.stepType}")
+                }
+            }
+        }
+
+        sb.toString().trim()
+    }
+
+    private suspend fun resolveRecipe(
+        container: AppContainer,
+        recipeId: String?,
+        recipeName: String?
+    ): Recipe? {
+        val allRecipes = container.recipeRepository.getAllRecipes().first().filterNotNull()
+        val parsedUuid = recipeId?.trim()?.takeIf { it.isNotBlank() }?.let {
+            runCatching { UUID.fromString(it) }.getOrNull()
+        }
+        if (parsedUuid != null) {
+            allRecipes.find { it.id == parsedUuid }?.let { return it }
+        }
+        val targetName = recipeName?.trim()?.takeIf { it.isNotBlank() } ?: return null
+        return allRecipes.find { it.name.equals(targetName, ignoreCase = true) }
+            ?: allRecipes.find { it.name.contains(targetName, ignoreCase = true) }
+    }
+
+    private suspend fun formatRecipeForDeviceResult(
+        container: AppContainer,
+        recipe: Recipe
+    ): String {
+        val allIngredients = container.ingredientRepository.getAllIngredients().first().filterNotNull()
+        val ingredientById = allIngredients.associateBy { it.id }
+        val recipeIngredients = container.recipeIngredientRepository
+            .getRecipeIngredientsForRecipe(recipe.id).first().filterNotNull()
+        val sections = container.instructionSectionRepository
+            .getSectionsForRecipe(recipe.id).first().filterNotNull()
+            .associateBy { it.id.toString() }
+        val instructions = container.instructionRepository
+            .getInstructionsForRecipe(recipe.id).first().filterNotNull()
+            .sortedBy { it.stepNumber }
+
+        val sb = StringBuilder()
+        sb.appendLine("READ_RECIPE:")
+        sb.appendLine("Recipe ID: ${recipe.id}")
+        sb.appendLine("Name: ${recipe.name}")
+        sb.appendLine("Servings: ${recipe.servingSize} | Prep: ${recipe.prepTime}m | Cook: ${recipe.cookTime}m")
+        if (!recipe.description.isNullOrBlank()) {
+            sb.appendLine("Description: ${recipe.description}")
+        }
+        sb.appendLine("Ingredients (${recipeIngredients.size}):")
+        for (ri in recipeIngredients) {
+            val baseIng = ingredientById[ri.ingredientId]
+            val foodId = ri.foodDbId?.takeIf { it.isNotBlank() } ?: baseIng?.foodDbId?.takeIf { it.isNotBlank() }
+            val lineCost = computeLineCostForRecipeIngredient(container, ri, baseIng)
+            val costTag = if (lineCost > 0.0) {
+                String.format(Locale.US, "LKR %.2f", lineCost)
+            } else {
+                "UNPRICED"
+            }
+            val secPrefix = ri.section?.takeIf { it.isNotBlank() }?.let { "[$it] " } ?: ""
+            val noteSuffix = ri.notes?.takeIf { it.isNotBlank() }?.let { " ($it)" } ?: ""
+            sb.appendLine(
+                "- $secPrefix${ri.name}: ${ri.quantity} ${ri.unit}$noteSuffix | foodDbId=${foodId ?: "UNMAPPED"} | cost=$costTag"
+            )
+        }
+        sb.appendLine("Instructions (${instructions.size}):")
+        for (inst in instructions) {
+            val secName = inst.sectionId?.toString()?.let { sections[it]?.name }?.takeIf { it.isNotBlank() }
+            val prefix = if (secName != null) "[$secName] " else ""
+            sb.appendLine("${inst.stepNumber}. $prefix${inst.description}")
+        }
+        return sb.toString().trim()
+    }
+
+    private suspend fun enrichAndVerifyRecipePricing(
+        container: AppContainer,
+        recipe: Recipe
+    ): String {
+        val recipeIngredients = container.recipeIngredientRepository
+            .getRecipeIngredientsForRecipe(recipe.id).first().filterNotNull()
+        val allIngredients = container.ingredientRepository.getAllIngredients().first().filterNotNull()
+        val ingredientById = allIngredients.associateBy { it.id }.toMutableMap()
+
+        var totalCost = 0.0
+        var pricedCount = 0
+        var mappedCount = 0
+        val lineReports = mutableListOf<String>()
+
+        for (ri in recipeIngredients) {
+            var baseIng = ingredientById[ri.ingredientId]
+            var foodId = ri.foodDbId?.takeIf { it.isNotBlank() }
+                ?: baseIng?.foodDbId?.takeIf { it.isNotBlank() }
+
+            val hasExistingPrice = foodId != null &&
+                container.ingredientVariantRepository.getCheapestPriceForIngredient(foodId).firstOrNull() != null
+
+            if (baseIng != null && (foodId == null || !hasExistingPrice)) {
+                enrichAndFetchIngredientDetail(
+                    ingredient = baseIng,
+                    ingredientRepository = container.ingredientRepository,
+                    ingredientProductRepository = container.ingredientVariantRepository,
+                    forceRefresh = false
+                )
+                val refreshed = container.ingredientRepository.getIngredientById(baseIng.id).firstOrNull()
+                if (refreshed != null) {
+                    baseIng = refreshed
+                    ingredientById[refreshed.id] = refreshed
+                }
+                foodId = refreshed?.foodDbId?.takeIf { it.isNotBlank() } ?: foodId
+
+                if (!foodId.isNullOrBlank() && ri.foodDbId.isNullOrBlank()) {
+                    container.recipeIngredientRepository.updateRecipeIngredient(
+                        ri.copy(foodDbId = foodId)
+                    )
+                }
+            }
+
+            if (!foodId.isNullOrBlank()) {
+                mappedCount++
+                val existingCheapest = container.ingredientVariantRepository
+                    .getCheapestPriceForIngredient(foodId).firstOrNull()
+                if (existingCheapest == null) {
+                    fetchAndSaveLivePrices(foodId, container.ingredientVariantRepository)
+                }
+            }
+
+            val lineCost = computeLineCostForRecipeIngredient(container, ri.copy(foodDbId = foodId), baseIng)
+            if (lineCost > 0.0) {
+                pricedCount++
+                totalCost += lineCost
+            }
+            val costLabel = if (lineCost > 0.0) {
+                String.format(Locale.US, "LKR %.2f", lineCost)
+            } else {
+                "UNPRICED"
+            }
+            lineReports.add(
+                "- ${ri.name} (${ri.quantity} ${ri.unit}): foodDbId=${foodId ?: "UNMAPPED"}, cost=$costLabel"
+            )
+        }
+
+        val sb = StringBuilder()
+        sb.appendLine(
+            String.format(
+                Locale.US,
+                "ENRICH_AND_VERIFY_PRICING: Recipe=\"%s\" (id=%s) | Mapped=%d/%d | Priced=%d/%d | Total=LKR %.2f",
+                recipe.name,
+                recipe.id.toString(),
+                mappedCount,
+                recipeIngredients.size,
+                pricedCount,
+                recipeIngredients.size,
+                totalCost
+            )
+        )
+        lineReports.forEach { sb.appendLine(it) }
+        return sb.toString().trim()
+    }
+
+    private suspend fun computeLineCostForRecipeIngredient(
+        container: AppContainer,
+        ri: RecipeIngredient,
+        baseIng: Ingredient?
+    ): Double {
+        val foodId = ri.foodDbId?.takeIf { it.isNotBlank() }
+            ?: baseIng?.foodDbId?.takeIf { it.isNotBlank() }
+            ?: return 0.0
+        val preferredUniqueId = baseIng?.preferredProductUniqueId?.takeIf { it.isNotBlank() }
+        val selectedProduct = if (preferredUniqueId != null) {
+            container.ingredientVariantRepository.getIngredientProductByUniqueId(preferredUniqueId).firstOrNull()
+                ?: container.ingredientVariantRepository.getCheapestPriceForIngredient(foodId).firstOrNull()
+        } else {
+            container.ingredientVariantRepository.getCheapestPriceForIngredient(foodId).firstOrNull()
+        } ?: return 0.0
+        val prodPrice = selectedProduct.price ?: 0.0
+        if (prodPrice <= 0.0) return 0.0
+        return computeProportionalCost(
+            ingredientName = ri.name,
+            reqQty = ri.quantity,
+            reqUnit = ri.unit,
+            prodPrice = prodPrice,
+            prodQty = selectedProduct.quantity,
+            prodUnit = selectedProduct.item_unit
+        )
+    }
+
+    internal fun computeProportionalCost(
+        ingredientName: String,
+        reqQty: Double,
+        reqUnit: String,
+        prodPrice: Double,
+        prodQty: Double,
+        prodUnit: String?
+    ): Double {
+        if (reqQty <= 0.0 || prodPrice <= 0.0 || prodQty <= 0.0) return 0.0
+
+        fun toBase(qty: Double, unitRaw: String?): Pair<String, Double>? {
+            val u = unitRaw?.trim()?.lowercase()?.removeSuffix("s").orEmpty()
+            return when (u) {
+                "g", "gram" -> "mass" to qty
+                "kg", "kilogram" -> "mass" to qty * 1000.0
+                "mg" -> "mass" to qty * 0.001
+                "oz", "ounce" -> "mass" to qty * 28.3495
+                "lb", "pound" -> "mass" to qty * 453.592
+                "ml", "milliliter", "millilitre" -> "vol" to qty
+                "l", "liter", "litre" -> "vol" to qty * 1000.0
+                "tsp", "teaspoon" -> "vol" to qty * 5.0
+                "tbsp", "tablespoon" -> "vol" to qty * 15.0
+                "cup" -> "vol" to qty * 240.0
+                "pinch" -> "vol" to qty * 0.3
+                "dash" -> "vol" to qty * 0.6
+                "", "pc", "pcs", "piece", "unit", "whole", "large", "medium", "small", "pack", "clove" -> "count" to qty
+                else -> null
+            }
+        }
+
+        fun avgUnitGrams(name: String): Double {
+            val n = name.lowercase()
+            return when {
+                n.contains("egg") -> 55.0
+                n.contains("apple") || n.contains("onion") || n.contains("potato") || n.contains("tomato") -> 150.0
+                n.contains("banana") || n.contains("orange") -> 120.0
+                n.contains("lemon") || n.contains("lime") -> 70.0
+                n.contains("garlic") -> 5.0
+                else -> 100.0
+            }
+        }
+
+        val reqBase = toBase(reqQty, reqUnit)
+        val prodBase = toBase(prodQty, prodUnit)
+        val density = com.seyone22.cook.helper.MeasurementConverter.getDensityFor(ingredientName)
+
+        return when {
+            reqBase != null && prodBase != null && reqBase.first == prodBase.first && prodBase.second > 0.0 -> {
+                (reqBase.second / prodBase.second) * prodPrice
+            }
+            reqBase?.first == "vol" && prodBase?.first == "mass" && prodBase.second > 0.0 -> {
+                val reqGrams = reqBase.second * density
+                (reqGrams / prodBase.second) * prodPrice
+            }
+            reqBase?.first == "mass" && prodBase?.first == "vol" && prodBase.second > 0.0 -> {
+                val reqMl = reqBase.second / density
+                (reqMl / prodBase.second) * prodPrice
+            }
+            reqBase?.first == "count" && prodBase?.first == "mass" && prodBase.second > 0.0 -> {
+                val reqGrams = reqBase.second * avgUnitGrams(ingredientName)
+                (reqGrams / prodBase.second) * prodPrice
+            }
+            reqUnit.trim().equals(prodUnit?.trim(), ignoreCase = true) && prodQty > 0.0 -> {
+                (reqQty / prodQty) * prodPrice
+            }
+            else -> 0.0
+        }
+    }
+
+    suspend fun deduplicateIngredients(
+        ingredientRepository: com.seyone22.cook.data.repository.ingredient.IngredientRepository,
+        recipeIngredientRepository: com.seyone22.cook.data.repository.recipeIngredient.RecipeIngredientRepository,
+        shoppingListRepository: com.seyone22.cook.data.repository.shoppingList.ShoppingListRepository
+    ): Int = withContext(Dispatchers.IO) {
+        val allIngredients = ingredientRepository.getAllIngredients().first().filterNotNull()
+        val allRecipeIngredients = recipeIngredientRepository.getAllRecipeIngredients().first().filterNotNull()
+        val allShoppingItems = shoppingListRepository.getAllItems().first().filterNotNull()
+
+        val groups = allIngredients.groupBy {
+            com.seyone22.cook.helper.IngredientMatcher.canonicalDedupeKey(it.name)
+        }.filterKeys { it.isNotBlank() }
+
+        var mergedCount = 0
+        for ((_, group) in groups) {
+            if (group.size <= 1) continue
+
+            val sorted = group.sortedWith(
+                compareByDescending<Ingredient> { !it.foodDbId.isNullOrBlank() }
+                    .thenByDescending { it.image.isNotBlank() }
+                    .thenByDescending { it.comment.isNotBlank() }
+                    .thenBy { it.name.contains("(") || it.name.contains(" or ", ignoreCase = true) }
+                    .thenBy { it.name.length }
+            )
+            val survivor = sorted.first()
+            val duplicates = sorted.drop(1)
+
+            val cleanerName = group
+                .map { com.seyone22.cook.helper.IngredientMatcher.normalizeIngredientName(it.name) }
+                .filter { it.isNotBlank() }
+                .minByOrNull { it.length } ?: survivor.name
+
+            val mergedSurvivor = survivor.copy(
+                name = if (survivor.name.contains("(") || survivor.name.startsWith("of ", ignoreCase = true)) cleanerName else survivor.name,
+                foodDbId = survivor.foodDbId ?: duplicates.firstNotNullOfOrNull { it.foodDbId?.takeIf { id -> id.isNotBlank() } },
+                image = survivor.image.ifBlank { duplicates.firstOrNull { it.image.isNotBlank() }?.image.orEmpty() },
+                comment = survivor.comment.ifBlank { duplicates.firstOrNull { it.comment.isNotBlank() }?.comment.orEmpty() },
+                dietary_flags = survivor.dietary_flags.ifEmpty { duplicates.firstOrNull { it.dietary_flags.isNotEmpty() }?.dietary_flags.orEmpty() },
+                flavor_profile = survivor.flavor_profile.ifEmpty { duplicates.firstOrNull { it.flavor_profile.isNotEmpty() }?.flavor_profile.orEmpty() },
+                preferredProductUniqueId = survivor.preferredProductUniqueId ?: duplicates.firstNotNullOfOrNull { it.preferredProductUniqueId }
+            )
+            if (mergedSurvivor != survivor) {
+                ingredientRepository.updateIngredient(mergedSurvivor)
+            }
+
+            val dupIds = duplicates.map { it.id }.toSet()
+
+            allRecipeIngredients
+                .filter { it.ingredientId in dupIds }
+                .forEach { ri ->
+                    recipeIngredientRepository.updateRecipeIngredient(
+                        ri.copy(
+                            ingredientId = mergedSurvivor.id,
+                            foodDbId = ri.foodDbId ?: mergedSurvivor.foodDbId
+                        )
+                    )
+                }
+
+            allShoppingItems
+                .filter { it.ingredientId in dupIds }
+                .forEach { si ->
+                    shoppingListRepository.updateItem(si.copy(ingredientId = mergedSurvivor.id))
+                }
+
+            duplicates.forEach { dup ->
+                ingredientRepository.deleteIngredient(dup)
+                mergedCount++
+            }
+        }
+        mergedCount
     }
 }

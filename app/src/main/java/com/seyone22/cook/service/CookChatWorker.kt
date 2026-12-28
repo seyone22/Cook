@@ -73,78 +73,137 @@ class CookChatWorker(
                 .getSharedPreferences(CookChatViewModel.PREFS_NAME, Context.MODE_PRIVATE)
                 .getString(CookChatViewModel.KEY_COOK_CHAT_API_KEY, null)
 
-            val result = container.geminiService.sendCookChat(
-                context = applicationContext,
-                request = CookChatRequest(
-                    model = currentThread?.modelName ?: selectedModel,
-                    messages = apiMessages,
-                    grounding = grounding,
-                    generateTitle = isFirstTurn
-                ),
-                appKeyOverride = prefsKey
-            )
+            val workingMessages = apiMessages.toMutableList()
+            var workingGrounding = grounding
+            val accumulatedMemoryLabels = mutableListOf<String>()
+            val accumulatedTimers = mutableListOf<com.seyone22.cook.data.model.SuggestedTimer>()
+            val accumulatedCards = mutableListOf<com.seyone22.cook.data.model.ChatRichCard>()
+            var resolvedTitle: String? = null
+            var finalReplyText = ""
+            var lastFailure: Throwable? = null
 
-            result.fold(
-                onSuccess = { response ->
-                    val replyTime = LocalDateTime.now().toString()
+            for (round in 0 until MAX_AGENT_ROUNDS) {
+                val result = container.geminiService.sendCookChat(
+                    context = applicationContext,
+                    request = CookChatRequest(
+                        model = currentThread?.modelName ?: selectedModel,
+                        messages = workingMessages,
+                        grounding = workingGrounding,
+                        generateTitle = isFirstTurn && round == 0,
+                        agentRound = round
+                    ),
+                    appKeyOverride = prefsKey
+                )
 
-                    val existingMemories = container.chatRepository.getAllMemories().first()
-                    val savedMemoryLabels = mutableListOf<String>()
-                    response.newMemories.forEach { newMem ->
-                        val duplicate = existingMemories.any {
-                            it.content.equals(newMem.content, ignoreCase = true)
-                        }
-                        if (!duplicate && newMem.content.isNotBlank()) {
-                            container.chatRepository.insertMemory(
-                                KitchenMemory(
-                                    category = newMem.category,
-                                    content = newMem.content,
-                                    recipeId = newMem.recipeId,
-                                    createdAt = replyTime,
-                                    updatedAt = replyTime
-                                )
-                            )
-                            savedMemoryLabels.add(newMem.content)
-                        }
-                    }
+                val response = result.getOrElse { err ->
+                    lastFailure = err
+                    null
+                } ?: break
 
-                    val resolvedCards = CookChatActionExecutor.applyPendingActions(
-                        container = container,
-                        actions = response.pendingActions,
-                        cards = response.richCards
-                    )
-
-                    container.chatRepository.insertMessage(
-                        ChatMessage(
-                            threadId = threadId,
-                            role = "model",
-                            text = response.reply,
-                            savedMemoriesJson = savedMemoryLabels.takeIf { it.isNotEmpty() }
-                                ?.let { json.encodeToString(it) },
-                            suggestedTimersJson = response.suggestedTimers.takeIf { it.isNotEmpty() }
-                                ?.let { json.encodeToString(it) },
-                            richCardsJson = resolvedCards.takeIf { it.isNotEmpty() }
-                                ?.let { json.encodeToString(it) },
-                            createdAt = replyTime
-                        )
-                    )
-
-                    if (currentThread != null) {
-                        container.chatRepository.updateThread(
-                            currentThread.copy(
-                                title = response.threadTitle?.takeIf { it.isNotBlank() } ?: currentThread.title,
-                                updatedAt = replyTime
-                            )
-                        )
-                    }
-
-                    Result.success()
-                },
-                onFailure = { err ->
-                    Log.e(TAG, "CookChatWorker failed: ${err.message}", err)
-                    Result.failure(workDataOf(KEY_ERROR to (err.message ?: "Failed to reach Cook AI")))
+                if (!response.threadTitle.isNullOrBlank()) {
+                    resolvedTitle = response.threadTitle
                 }
+
+                val existingMemories = container.chatRepository.getAllMemories().first()
+                response.newMemories.forEach { newMem ->
+                    val duplicate = existingMemories.any {
+                        it.content.equals(newMem.content, ignoreCase = true)
+                    }
+                    if (!duplicate && newMem.content.isNotBlank()) {
+                        val nowStr = LocalDateTime.now().toString()
+                        container.chatRepository.insertMemory(
+                            KitchenMemory(
+                                category = newMem.category,
+                                content = newMem.content,
+                                recipeId = newMem.recipeId,
+                                createdAt = nowStr,
+                                updatedAt = nowStr
+                            )
+                        )
+                        accumulatedMemoryLabels.add(newMem.content)
+                    }
+                }
+
+                val resolvedCards = CookChatActionExecutor.applyPendingActions(
+                    container = container,
+                    actions = response.pendingActions,
+                    cards = response.richCards
+                )
+                accumulatedCards.addAll(resolvedCards)
+                accumulatedTimers.addAll(response.suggestedTimers)
+
+                val shouldContinue = response.continueAgentLoop &&
+                    response.clientSteps.isNotEmpty() &&
+                    round < MAX_AGENT_ROUNDS - 1
+
+                if (!shouldContinue) {
+                    finalReplyText = response.reply
+                    break
+                }
+
+                val fallbackRecipeId = resolvedCards.lastOrNull { !it.recipeId.isNullOrBlank() }?.recipeId
+                val stepReport = CookChatActionExecutor.executeClientSteps(
+                    container = container,
+                    steps = response.clientSteps,
+                    fallbackRecipeId = fallbackRecipeId
+                )
+
+                // Refresh grounding so subsequent rounds see newly created/updated/deleted items
+                workingGrounding = CookChatActionExecutor.buildGroundingPayload(
+                    container = container,
+                    recipeId = fallbackRecipeId ?: currentThread?.groundedRecipeId,
+                    recipeScale = 1.0,
+                    shoppingListId = currentThread?.groundedShoppingListId,
+                    lastUserText = ""
+                )
+
+                val stepSummary = response.clientSteps.joinToString(", ") { it.stepType }
+                workingMessages.add(
+                    CookChatApiMessage(
+                        role = "model",
+                        text = response.reply.ifBlank { "Executed device steps: $stepSummary" }
+                    )
+                )
+                workingMessages.add(
+                    CookChatApiMessage(
+                        role = "user",
+                        text = stepReport.ifBlank { "[DEVICE_TOOL_RESULTS]\nNo output." }
+                    )
+                )
+            }
+
+            val err = lastFailure
+            if (err != null) {
+                Log.e(TAG, "CookChatWorker failed: ${err.message}", err)
+                return Result.failure(workDataOf(KEY_ERROR to (err.message ?: "Failed to reach Cook AI")))
+            }
+
+            val replyTime = LocalDateTime.now().toString()
+            container.chatRepository.insertMessage(
+                ChatMessage(
+                    threadId = threadId,
+                    role = "model",
+                    text = finalReplyText.ifBlank { "Done." },
+                    savedMemoriesJson = accumulatedMemoryLabels.takeIf { it.isNotEmpty() }
+                        ?.let { json.encodeToString(it) },
+                    suggestedTimersJson = accumulatedTimers.takeIf { it.isNotEmpty() }
+                        ?.let { json.encodeToString(it) },
+                    richCardsJson = accumulatedCards.takeIf { it.isNotEmpty() }
+                        ?.let { json.encodeToString(it) },
+                    createdAt = replyTime
+                )
             )
+
+            if (currentThread != null) {
+                container.chatRepository.updateThread(
+                    currentThread.copy(
+                        title = resolvedTitle?.takeIf { it.isNotBlank() } ?: currentThread.title,
+                        updatedAt = replyTime
+                    )
+                )
+            }
+
+            Result.success()
         } catch (e: Exception) {
             Log.e(TAG, "CookChatWorker exception", e)
             Result.failure(workDataOf(KEY_ERROR to (e.message ?: "Unexpected chat error")))
@@ -153,6 +212,7 @@ class CookChatWorker(
 
     companion object {
         private const val TAG = "CookChatWorker"
+        private const val MAX_AGENT_ROUNDS = 5
         const val UNIQUE_WORK_NAME = "cook_chat_send_work"
         const val KEY_THREAD_ID = "thread_id"
         const val KEY_MODEL = "model"

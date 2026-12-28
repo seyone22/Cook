@@ -233,7 +233,15 @@ data class CookChatRequest(
     val model: String = "gemini-4-hydrogen",
     val messages: List<CookChatApiMessage>,
     val grounding: CookChatGroundingPayload = CookChatGroundingPayload(),
-    val generateTitle: Boolean = false
+    val generateTitle: Boolean = false,
+    val agentRound: Int = 0
+)
+
+@Serializable
+data class CookChatClientStep(
+    val stepType: String,
+    val recipeId: String? = null,
+    val recipeName: String? = null
 )
 
 @Serializable
@@ -260,5 +268,7 @@ data class CookChatResponse(
     val newMemories: List<CookChatApiMemory> = emptyList(),
     val suggestedTimers: List<SuggestedTimer> = emptyList(),
     val richCards: List<ChatRichCard> = emptyList(),
-    val pendingActions: List<CookChatPendingAction> = emptyList()
+    val pendingActions: List<CookChatPendingAction> = emptyList(),
+    val continueAgentLoop: Boolean = false,
+    val clientSteps: List<CookChatClientStep> = emptyList()
 )

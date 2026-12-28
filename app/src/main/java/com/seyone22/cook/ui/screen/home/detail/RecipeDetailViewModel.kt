@@ -199,7 +199,7 @@ class RecipeDetailViewModel(
 
             val prodPrice = selectedProduct?.price ?: 0.0
             val lineCost = if (selectedProduct != null && prodPrice > 0.0) {
-                computeProportionalCost(
+                com.seyone22.cook.service.CookChatActionExecutor.computeProportionalCost(
                     ingredientName = ri.name,
                     reqQty = ri.quantity,
                     reqUnit = ri.unit,
@@ -246,75 +246,6 @@ class RecipeDetailViewModel(
     fun incrementMakeCounter() {
         viewModelScope.launch(Dispatchers.IO) {
             recipeRepository.incrementTimesMade(recipeId)
-        }
-    }
-
-    private fun computeProportionalCost(
-        ingredientName: String,
-        reqQty: Double,
-        reqUnit: String,
-        prodPrice: Double,
-        prodQty: Double,
-        prodUnit: String?
-    ): Double {
-        if (reqQty <= 0.0 || prodPrice <= 0.0 || prodQty <= 0.0) return 0.0
-
-        fun toBase(qty: Double, unitRaw: String?): Pair<String, Double>? {
-            val u = unitRaw?.trim()?.lowercase()?.removeSuffix("s").orEmpty()
-            return when (u) {
-                "g", "gram" -> "mass" to qty
-                "kg", "kilogram" -> "mass" to qty * 1000.0
-                "mg" -> "mass" to qty * 0.001
-                "oz", "ounce" -> "mass" to qty * 28.3495
-                "lb", "pound" -> "mass" to qty * 453.592
-                "ml", "milliliter", "millilitre" -> "vol" to qty
-                "l", "liter", "litre" -> "vol" to qty * 1000.0
-                "tsp", "teaspoon" -> "vol" to qty * 5.0
-                "tbsp", "tablespoon" -> "vol" to qty * 15.0
-                "cup" -> "vol" to qty * 240.0
-                "pinch" -> "vol" to qty * 0.3
-                "dash" -> "vol" to qty * 0.6
-                "", "pc", "pcs", "piece", "unit", "whole", "large", "medium", "small", "pack", "clove" -> "count" to qty
-                else -> null
-            }
-        }
-
-        fun avgUnitGrams(name: String): Double {
-            val n = name.lowercase()
-            return when {
-                n.contains("egg") -> 55.0
-                n.contains("apple") || n.contains("onion") || n.contains("potato") || n.contains("tomato") -> 150.0
-                n.contains("banana") || n.contains("orange") -> 120.0
-                n.contains("lemon") || n.contains("lime") -> 70.0
-                n.contains("garlic") -> 5.0
-                else -> 100.0
-            }
-        }
-
-        val reqBase = toBase(reqQty, reqUnit)
-        val prodBase = toBase(prodQty, prodUnit)
-        val density = com.seyone22.cook.helper.MeasurementConverter.getDensityFor(ingredientName)
-
-        return when {
-            reqBase != null && prodBase != null && reqBase.first == prodBase.first && prodBase.second > 0.0 -> {
-                (reqBase.second / prodBase.second) * prodPrice
-            }
-            reqBase?.first == "vol" && prodBase?.first == "mass" && prodBase.second > 0.0 -> {
-                val reqGrams = reqBase.second * density
-                (reqGrams / prodBase.second) * prodPrice
-            }
-            reqBase?.first == "mass" && prodBase?.first == "vol" && prodBase.second > 0.0 -> {
-                val reqMl = reqBase.second / density
-                (reqMl / prodBase.second) * prodPrice
-            }
-            reqBase?.first == "count" && prodBase?.first == "mass" && prodBase.second > 0.0 -> {
-                val reqGrams = reqBase.second * avgUnitGrams(ingredientName)
-                (reqGrams / prodBase.second) * prodPrice
-            }
-            reqUnit.trim().equals(prodUnit?.trim(), ignoreCase = true) && prodQty > 0.0 -> {
-                (reqQty / prodQty) * prodPrice
-            }
-            else -> 0.0
         }
     }
 

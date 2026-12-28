@@ -1,0 +1,103 @@
+package com.seyone22.cook.service
+
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class CookChatMultiStepTest {
+
+    private val json = Json {
+        ignoreUnknownKeys = true
+        encodeDefaults = true
+    }
+
+    @Test
+    fun cookChatRequest_roundTripsAgentRound() {
+        val req = CookChatRequest(
+            model = "gemini-4-hydrogen",
+            messages = listOf(CookChatApiMessage(role = "user", text = "[DEVICE_TOOL_RESULTS]\nOK")),
+            generateTitle = false,
+            agentRound = 2
+        )
+        val encoded = json.encodeToString(req)
+        val decoded = json.decodeFromString<CookChatRequest>(encoded)
+        assertEquals(2, decoded.agentRound)
+        assertFalse(decoded.generateTitle)
+    }
+
+    @Test
+    fun cookChatResponse_decodesClientStepsAndContinueFlag() {
+        val raw = """
+            {
+              "reply": "Running device steps…",
+              "continueAgentLoop": true,
+              "clientSteps": [
+                { "stepType": "READ_RECIPE", "recipeId": "1234", "recipeName": "Apple Pie" },
+                { "stepType": "ENRICH_AND_VERIFY_PRICING", "recipeName": "Apple Pie Copy" },
+                { "stepType": "DEDUPE_INGREDIENTS" }
+              ]
+            }
+        """.trimIndent()
+
+        val parsed = json.decodeFromString<CookChatResponse>(raw)
+        assertTrue(parsed.continueAgentLoop)
+        assertEquals(3, parsed.clientSteps.size)
+        assertEquals("READ_RECIPE", parsed.clientSteps[0].stepType)
+        assertEquals("1234", parsed.clientSteps[0].recipeId)
+        assertEquals("ENRICH_AND_VERIFY_PRICING", parsed.clientSteps[1].stepType)
+        assertEquals("Apple Pie Copy", parsed.clientSteps[1].recipeName)
+        assertEquals("DEDUPE_INGREDIENTS", parsed.clientSteps[2].stepType)
+    }
+
+    @Test
+    fun cookChatResponse_defaultsContinueFlagFalseWhenOmitted() {
+        val raw = """
+            {
+              "reply": "Here is your answer."
+            }
+        """.trimIndent()
+
+        val parsed = json.decodeFromString<CookChatResponse>(raw)
+        assertFalse(parsed.continueAgentLoop)
+        assertTrue(parsed.clientSteps.isEmpty())
+    }
+
+    @Test
+    fun computeProportionalCost_handlesMassVolumeAndCount() {
+        // 125g butter from 200g pack @ LKR 1200 -> LKR 750
+        val butterCost = CookChatActionExecutor.computeProportionalCost(
+            ingredientName = "unsalted butter",
+            reqQty = 125.0,
+            reqUnit = "g",
+            prodPrice = 1200.0,
+            prodQty = 200.0,
+            prodUnit = "g"
+        )
+        assertEquals(750.0, butterCost, 0.01)
+
+        // 2 eggs (2 * 55g = 110g) from 550g pack @ LKR 550 -> LKR 110
+        val eggCost = CookChatActionExecutor.computeProportionalCost(
+            ingredientName = "egg",
+            reqQty = 2.0,
+            reqUnit = "pcs",
+            prodPrice = 550.0,
+            prodQty = 550.0,
+            prodUnit = "g"
+        )
+        assertEquals(110.0, eggCost, 0.01)
+
+        // Zero / invalid quantity returns 0.0
+        val invalidCost = CookChatActionExecutor.computeProportionalCost(
+            ingredientName = "flour",
+            reqQty = 0.0,
+            reqUnit = "g",
+            prodPrice = 400.0,
+            prodQty = 1000.0,
+            prodUnit = "g"
+        )
+        assertEquals(0.0, invalidCost, 0.0001)
+    }
+}
