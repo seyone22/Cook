@@ -1128,17 +1128,29 @@ fun CookChatScreen(
                         }
                         if (uiState.isSending) {
                             item {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                Column(
+                                    verticalArrangement = Arrangement.spacedBy(4.dp),
                                     modifier = Modifier.padding(vertical = 4.dp)
                                 ) {
-                                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
-                                    Text(
-                                        text = "Thinking...",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                                        Text(
+                                            text = uiState.progressStatus ?: "Thinking...",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    uiState.progressSteps.forEach { stepLine ->
+                                        Text(
+                                            text = stepLine,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
+                                            modifier = Modifier.padding(start = 24.dp)
+                                        )
+                                    }
                                 }
                             }
                         } else if (uiState.messages.lastOrNull()?.role == "user") {

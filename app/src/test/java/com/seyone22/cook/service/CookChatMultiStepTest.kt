@@ -100,4 +100,25 @@ class CookChatMultiStepTest {
         )
         assertEquals(0.0, invalidCost, 0.0001)
     }
+
+    @Test
+    fun isTransientError_distinguishesNetworkVsPermanentFailures() {
+        assertTrue(CookChatWorker.isTransientError(java.io.IOException("Socket closed")))
+        assertTrue(CookChatWorker.isTransientError(IllegalStateException("Gemini API error (503)")))
+        assertTrue(CookChatWorker.isTransientError(IllegalStateException("Request timeout after 30s")))
+        assertFalse(CookChatWorker.isTransientError(IllegalStateException("Device attestation failed (401)")))
+        assertFalse(CookChatWorker.isTransientError(IllegalArgumentException("Invalid JSON payload (400)")))
+    }
+
+    @Test
+    fun formatClientStepLabels_produceClearProgressText() {
+        val readStep = CookChatClientStep(stepType = "READ_RECIPE", recipeName = "Apple Pie")
+        val verifyStep = CookChatClientStep(stepType = "ENRICH_AND_VERIFY_PRICING")
+        val dedupeStep = CookChatClientStep(stepType = "DEDUPE_INGREDIENTS")
+
+        assertEquals("Reading Apple Pie...", CookChatWorker.formatClientStepLabel(readStep))
+        assertEquals("Read Apple Pie", CookChatWorker.formatClientStepDoneLabel(readStep))
+        assertTrue(CookChatWorker.formatClientStepLabel(verifyStep).contains("FoodRepo"))
+        assertTrue(CookChatWorker.formatClientStepDoneLabel(dedupeStep).contains("Deduplicated"))
+    }
 }

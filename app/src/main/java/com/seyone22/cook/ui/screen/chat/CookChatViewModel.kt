@@ -79,6 +79,8 @@ data class CookChatUiState(
     val groundedShoppingList: ShoppingList? = null,
     val selectedModel: String = "gemini-4-hydrogen",
     val isSending: Boolean = false,
+    val progressStatus: String? = null,
+    val progressSteps: List<String> = emptyList(),
     val errorMessage: String? = null
 )
 
@@ -102,6 +104,8 @@ class CookChatViewModel(
     private val _pendingRecipeScale = MutableStateFlow(1.0)
     private val _pendingShoppingListId = MutableStateFlow<Long?>(null)
     private val _isSending = MutableStateFlow(false)
+    private val _progressStatus = MutableStateFlow<String?>(null)
+    private val _progressSteps = MutableStateFlow<List<String>>(emptyList())
     private val _errorMessage = MutableStateFlow<String?>(null)
 
     private val activeMessagesFlow = _activeThreadId.flatMapLatest { id ->
@@ -138,6 +142,8 @@ class CookChatViewModel(
         val pendingRecipeId: String?,
         val pendingListId: Long?,
         val isSending: Boolean,
+        val progressStatus: String?,
+        val progressSteps: List<String>,
         val error: String?
     )
 
@@ -147,15 +153,20 @@ class CookChatViewModel(
         _pendingRecipeId,
         _pendingShoppingListId,
         _isSending,
+        _progressStatus,
+        _progressSteps,
         _errorMessage
     ) { values ->
+        @Suppress("UNCHECKED_CAST")
         LocalControls(
             activeThreadId = values[0] as Long?,
             model = values[1] as String,
             pendingRecipeId = values[2] as String?,
             pendingListId = values[3] as Long?,
             isSending = values[4] as Boolean,
-            error = values[5] as String?
+            progressStatus = values[5] as String?,
+            progressSteps = values[6] as List<String>,
+            error = values[7] as String?
         )
     }
 
@@ -175,6 +186,8 @@ class CookChatViewModel(
             groundedShoppingList = effectiveListId?.let { lid -> core.shoppingLists.find { it.id == lid } },
             selectedModel = activeThread?.modelName ?: ctrl.model,
             isSending = ctrl.isSending,
+            progressStatus = ctrl.progressStatus,
+            progressSteps = ctrl.progressSteps,
             errorMessage = ctrl.error
         )
     }.stateIn(
@@ -203,18 +216,29 @@ class CookChatViewModel(
                         WorkInfo.State.RUNNING,
                         WorkInfo.State.BLOCKED -> {
                             _isSending.value = true
+                            _progressStatus.value = latest.progress.getString(CookChatWorker.KEY_PROGRESS_STATUS)
+                            _progressSteps.value = latest.progress.getString(CookChatWorker.KEY_PROGRESS_STEPS)
+                                ?.split("\n")
+                                ?.filter { it.isNotBlank() }
+                                ?: emptyList()
                         }
                         WorkInfo.State.SUCCEEDED -> {
                             _isSending.value = false
+                            _progressStatus.value = null
+                            _progressSteps.value = emptyList()
                             _errorMessage.value = null
                         }
                         WorkInfo.State.FAILED -> {
                             _isSending.value = false
+                            _progressStatus.value = null
+                            _progressSteps.value = emptyList()
                             _errorMessage.value = latest.outputData.getString(CookChatWorker.KEY_ERROR)
                                 ?: "Failed to reach Cook AI"
                         }
                         WorkInfo.State.CANCELLED -> {
                             _isSending.value = false
+                            _progressStatus.value = null
+                            _progressSteps.value = emptyList()
                         }
                         null -> Unit
                     }

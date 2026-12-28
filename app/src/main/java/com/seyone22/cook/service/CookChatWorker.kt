@@ -10,6 +10,7 @@ import com.seyone22.cook.CookApplication
 import com.seyone22.cook.data.model.ChatMessage
 import com.seyone22.cook.data.model.KitchenMemory
 import com.seyone22.cook.ui.screen.chat.CookChatViewModel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -78,21 +79,42 @@ class CookChatWorker(
             val accumulatedMemoryLabels = mutableListOf<String>()
             val accumulatedTimers = mutableListOf<com.seyone22.cook.data.model.SuggestedTimer>()
             val accumulatedCards = mutableListOf<com.seyone22.cook.data.model.ChatRichCard>()
+            val completedProgressSteps = mutableListOf<String>()
             var resolvedTitle: String? = null
             var finalReplyText = ""
             var lastFailure: Throwable? = null
 
+            suspend fun publishProgress(status: String) {
+                setProgress(
+                    workDataOf(
+                        KEY_PROGRESS_STATUS to status,
+                        KEY_PROGRESS_STEPS to completedProgressSteps.joinToString("\n")
+                    )
+                )
+            }
+
+            publishProgress("Thinking...")
+
             for (round in 0 until MAX_AGENT_ROUNDS) {
-                val result = container.geminiService.sendCookChat(
-                    context = applicationContext,
-                    request = CookChatRequest(
-                        model = currentThread?.modelName ?: selectedModel,
-                        messages = workingMessages,
-                        grounding = workingGrounding,
-                        generateTitle = isFirstTurn && round == 0,
-                        agentRound = round
-                    ),
-                    appKeyOverride = prefsKey
+                if (round > 0) {
+                    publishProgress("Step ${round + 1}/$MAX_AGENT_ROUNDS • Reasoning with device results...")
+                }
+
+                val request = CookChatRequest(
+                    model = currentThread?.modelName ?: selectedModel,
+                    messages = workingMessages,
+                    grounding = workingGrounding,
+                    generateTitle = isFirstTurn && round == 0,
+                    agentRound = round
+                )
+
+                val result = sendRoundWithRetry(
+                    container = container,
+                    request = request,
+                    appKeyOverride = prefsKey,
+                    onRetry = { attempt, maxAttempts ->
+                        publishProgress("Connection hiccup — retrying ($attempt/$maxAttempts)...")
+                    }
                 )
 
                 val response = result.getOrElse { err ->
@@ -124,6 +146,19 @@ class CookChatWorker(
                     }
                 }
 
+                if (response.pendingActions.isNotEmpty()) {
+                    val actionLabel = response.pendingActions.joinToString(", ") {
+                        when (it.actionType) {
+                            "CREATE_RECIPE" -> "Creating \"${it.name}\""
+                            "UPDATE_RECIPE" -> "Updating \"${it.name}\""
+                            "CREATE_SHOPPING_LIST" -> "Creating \"${it.name}\""
+                            "UPDATE_SHOPPING_LIST" -> "Updating \"${it.name}\""
+                            else -> it.name
+                        }
+                    }
+                    publishProgress("Applying: $actionLabel...")
+                }
+
                 val resolvedCards = CookChatActionExecutor.applyPendingActions(
                     container = container,
                     actions = response.pendingActions,
@@ -131,6 +166,17 @@ class CookChatWorker(
                 )
                 accumulatedCards.addAll(resolvedCards)
                 accumulatedTimers.addAll(response.suggestedTimers)
+
+                response.pendingActions.forEach { action ->
+                    val doneLabel = when (action.actionType) {
+                        "CREATE_RECIPE" -> "✓ Created recipe \"${action.name}\""
+                        "UPDATE_RECIPE" -> "✓ Updated recipe \"${action.name}\""
+                        "CREATE_SHOPPING_LIST" -> "✓ Created list \"${action.name}\""
+                        "UPDATE_SHOPPING_LIST" -> "✓ Updated list \"${action.name}\""
+                        else -> "✓ Applied ${action.name}"
+                    }
+                    completedProgressSteps.add(doneLabel)
+                }
 
                 val shouldContinue = response.continueAgentLoop &&
                     response.clientSteps.isNotEmpty() &&
@@ -141,12 +187,19 @@ class CookChatWorker(
                     break
                 }
 
+                val stepLabels = response.clientSteps.map { formatClientStepLabel(it) }
+                publishProgress(stepLabels.firstOrNull() ?: "Running device steps...")
+
                 val fallbackRecipeId = resolvedCards.lastOrNull { !it.recipeId.isNullOrBlank() }?.recipeId
                 val stepReport = CookChatActionExecutor.executeClientSteps(
                     container = container,
                     steps = response.clientSteps,
                     fallbackRecipeId = fallbackRecipeId
                 )
+
+                response.clientSteps.forEach { step ->
+                    completedProgressSteps.add("✓ ${formatClientStepDoneLabel(step)}")
+                }
 
                 // Refresh grounding so subsequent rounds see newly created/updated/deleted items
                 workingGrounding = CookChatActionExecutor.buildGroundingPayload(
@@ -175,6 +228,24 @@ class CookChatWorker(
             val err = lastFailure
             if (err != null) {
                 Log.e(TAG, "CookChatWorker failed: ${err.message}", err)
+                // Preserve any partial cards/timers/memories already committed in earlier rounds
+                if (accumulatedCards.isNotEmpty() || accumulatedTimers.isNotEmpty() || accumulatedMemoryLabels.isNotEmpty()) {
+                    val partialTime = LocalDateTime.now().toString()
+                    container.chatRepository.insertMessage(
+                        ChatMessage(
+                            threadId = threadId,
+                            role = "model",
+                            text = "Completed earlier steps, but hit a connection error before finishing (${err.message ?: "network error"}).",
+                            savedMemoriesJson = accumulatedMemoryLabels.takeIf { it.isNotEmpty() }
+                                ?.let { json.encodeToString(it) },
+                            suggestedTimersJson = accumulatedTimers.takeIf { it.isNotEmpty() }
+                                ?.let { json.encodeToString(it) },
+                            richCardsJson = accumulatedCards.takeIf { it.isNotEmpty() }
+                                ?.let { json.encodeToString(it) },
+                            createdAt = partialTime
+                        )
+                    )
+                }
                 return Result.failure(workDataOf(KEY_ERROR to (err.message ?: "Failed to reach Cook AI")))
             }
 
@@ -210,6 +281,32 @@ class CookChatWorker(
         }
     }
 
+    private suspend fun sendRoundWithRetry(
+        container: com.seyone22.cook.data.AppContainer,
+        request: CookChatRequest,
+        appKeyOverride: String?,
+        onRetry: suspend (attempt: Int, maxAttempts: Int) -> Unit
+    ): kotlin.Result<CookChatResponse> {
+        val backoffMs = longArrayOf(1000L, 2500L)
+        var lastResult = container.geminiService.sendCookChat(
+            context = applicationContext,
+            request = request,
+            appKeyOverride = appKeyOverride
+        )
+        for ((idx, waitMs) in backoffMs.withIndex()) {
+            val err = lastResult.exceptionOrNull() ?: return lastResult
+            if (!isTransientError(err)) return lastResult
+            onRetry(idx + 1, backoffMs.size)
+            delay(waitMs)
+            lastResult = container.geminiService.sendCookChat(
+                context = applicationContext,
+                request = request,
+                appKeyOverride = appKeyOverride
+            )
+        }
+        return lastResult
+    }
+
     companion object {
         private const val TAG = "CookChatWorker"
         private const val MAX_AGENT_ROUNDS = 5
@@ -219,5 +316,37 @@ class CookChatWorker(
         const val KEY_IS_FIRST_TURN = "is_first_turn"
         const val KEY_IMAGE_URI = "image_uri"
         const val KEY_ERROR = "error"
+        const val KEY_PROGRESS_STATUS = "progress_status"
+        const val KEY_PROGRESS_STEPS = "progress_steps"
+
+        internal fun isTransientError(err: Throwable): Boolean {
+            if (err is java.io.IOException) return true
+            val msg = err.message?.lowercase().orEmpty()
+            return msg.contains("timeout") ||
+                msg.contains("timed out") ||
+                msg.contains("failed to connect") ||
+                msg.contains("unable to resolve host") ||
+                msg.contains("connection reset") ||
+                msg.contains("broken pipe") ||
+                msg.contains("(429)") ||
+                msg.contains("(500)") ||
+                msg.contains("(502)") ||
+                msg.contains("(503)") ||
+                msg.contains("(504)")
+        }
+
+        internal fun formatClientStepLabel(step: CookChatClientStep): String = when (step.stepType) {
+            "READ_RECIPE" -> "Reading ${step.recipeName?.takeIf { it.isNotBlank() } ?: "saved recipe"}..."
+            "ENRICH_AND_VERIFY_PRICING" -> "Verifying FoodRepo mapping & LKR pricing..."
+            "DEDUPE_INGREDIENTS" -> "Deduplicating ingredient library..."
+            else -> "Running ${step.stepType}..."
+        }
+
+        internal fun formatClientStepDoneLabel(step: CookChatClientStep): String = when (step.stepType) {
+            "READ_RECIPE" -> "Read ${step.recipeName?.takeIf { it.isNotBlank() } ?: "saved recipe"}"
+            "ENRICH_AND_VERIFY_PRICING" -> "Verified FoodRepo mapping & LKR pricing"
+            "DEDUPE_INGREDIENTS" -> "Deduplicated ingredient library"
+            else -> "Completed ${step.stepType}"
+        }
     }
 }
