@@ -576,11 +576,11 @@ fun CookChatScreen(
 
                             OutlinedTextField(
                                 value = inputText,
-                                onValueChange = { if (it.length <= 2000) inputText = it },
+                                onValueChange = { inputText = it.take(8000) },
                                 placeholder = { Text("Ask Cook AI...") },
                                 maxLines = 4,
-                                supportingText = if (inputText.length > 1600) {
-                                    { Text("${inputText.length}/2000") }
+                                supportingText = if (inputText.length > 6000) {
+                                    { Text("${inputText.length}/8000") }
                                 } else null,
                                 colors = OutlinedTextFieldDefaults.colors(
                                     focusedBorderColor = Color.Transparent,
