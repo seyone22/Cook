@@ -187,6 +187,10 @@ fun CookChatScreen(
         }
     }
 
+    LaunchedEffect(Unit) {
+        viewModel.observeChatWorker(context)
+    }
+
     LaunchedEffect(initialRecipeId, initialShoppingListId, initialScale) {
         if (!initialRecipeId.isNullOrBlank() || (initialShoppingListId != null && initialShoppingListId > 0L)) {
             viewModel.initializeFromArgs(initialRecipeId, initialShoppingListId, initialScale)
@@ -832,6 +836,17 @@ fun CookChatScreen(
                                 color = MaterialTheme.colorScheme.onErrorContainer,
                                 modifier = Modifier.weight(1f)
                             )
+                            TextButton(
+                                onClick = { viewModel.retryLastMessage(context) },
+                                enabled = !uiState.isSending,
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                            ) {
+                                Text(
+                                    text = "Retry",
+                                    color = MaterialTheme.colorScheme.onErrorContainer,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
                             IconButton(onClick = { viewModel.clearError() }, modifier = Modifier.size(24.dp)) {
                                 Icon(Icons.Default.Close, contentDescription = "Dismiss", modifier = Modifier.size(16.dp))
                             }
@@ -976,6 +991,25 @@ fun CookChatScreen(
                                         text = "Thinking...",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        } else if (uiState.messages.lastOrNull()?.role == "user") {
+                            item {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.padding(vertical = 4.dp)
+                                ) {
+                                    AssistChip(
+                                        onClick = { viewModel.retryLastMessage(context) },
+                                        label = { Text("Retry") },
+                                        leadingIcon = {
+                                            Icon(
+                                                Icons.Default.Refresh,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                        }
                                     )
                                 }
                             }

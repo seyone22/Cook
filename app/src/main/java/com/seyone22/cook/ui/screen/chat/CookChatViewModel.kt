@@ -8,6 +8,16 @@ import android.util.Base64
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import androidx.work.Constraints
+import androidx.work.ExistingWorkPolicy
+import androidx.work.NetworkType
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.OutOfQuotaPolicy
+import androidx.work.WorkInfo
+import androidx.work.WorkManager
+import androidx.work.workDataOf
+import com.seyone22.cook.service.CookChatWorker
+import kotlinx.coroutines.Job
 import com.seyone22.cook.data.model.ChatMessage
 import com.seyone22.cook.data.model.ChatRichCard
 import com.seyone22.cook.data.model.ChatThread
@@ -173,9 +183,42 @@ class CookChatViewModel(
         initialValue = CookChatUiState()
     )
 
+    private var workObserverJob: Job? = null
+
     init {
         viewModelScope.launch {
             chatRepository.seedDefaultMemoriesIfEmpty()
+        }
+    }
+
+    fun observeChatWorker(context: Context) {
+        if (workObserverJob?.isActive == true) return
+        val workManager = WorkManager.getInstance(context.applicationContext)
+        workObserverJob = viewModelScope.launch {
+            workManager.getWorkInfosForUniqueWorkFlow(CookChatWorker.UNIQUE_WORK_NAME)
+                .collect { infos ->
+                    val latest = infos.lastOrNull()
+                    when (latest?.state) {
+                        WorkInfo.State.ENQUEUED,
+                        WorkInfo.State.RUNNING,
+                        WorkInfo.State.BLOCKED -> {
+                            _isSending.value = true
+                        }
+                        WorkInfo.State.SUCCEEDED -> {
+                            _isSending.value = false
+                            _errorMessage.value = null
+                        }
+                        WorkInfo.State.FAILED -> {
+                            _isSending.value = false
+                            _errorMessage.value = latest.outputData.getString(CookChatWorker.KEY_ERROR)
+                                ?: "Failed to reach Cook AI"
+                        }
+                        WorkInfo.State.CANCELLED -> {
+                            _isSending.value = false
+                        }
+                        null -> Unit
+                    }
+                }
         }
     }
 
@@ -341,11 +384,60 @@ class CookChatViewModel(
         }
     }
 
+    fun retryLastMessage(context: Context) {
+        if (_isSending.value) return
+        val thread = uiState.value.activeThread ?: return
+        val messages = uiState.value.messages
+        val lastUser = messages.lastOrNull { it.role == "user" } ?: return
+        val isFirstTurn = messages.count { it.role == "user" } <= 1
+        observeChatWorker(context)
+        enqueueChatWorker(
+            context = context,
+            threadId = thread.id,
+            model = thread.modelName,
+            isFirstTurn = isFirstTurn,
+            imageUri = lastUser.imageUri
+        )
+    }
+
+    private fun enqueueChatWorker(
+        context: Context,
+        threadId: Long,
+        model: String,
+        isFirstTurn: Boolean,
+        imageUri: String?
+    ) {
+        _isSending.value = true
+        _errorMessage.value = null
+        val constraints = Constraints.Builder()
+            .setRequiredNetworkType(NetworkType.CONNECTED)
+            .build()
+        val request = OneTimeWorkRequestBuilder<CookChatWorker>()
+            .setInputData(
+                workDataOf(
+                    CookChatWorker.KEY_THREAD_ID to threadId,
+                    CookChatWorker.KEY_MODEL to model,
+                    CookChatWorker.KEY_IS_FIRST_TURN to isFirstTurn,
+                    CookChatWorker.KEY_IMAGE_URI to imageUri
+                )
+            )
+            .setConstraints(constraints)
+            .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
+            .build()
+
+        WorkManager.getInstance(context.applicationContext).enqueueUniqueWork(
+            CookChatWorker.UNIQUE_WORK_NAME,
+            ExistingWorkPolicy.REPLACE,
+            request
+        )
+    }
+
     fun sendMessage(context: Context, rawText: String, attachedImageUri: Uri? = null) {
         val text = rawText.trim()
         if (text.isBlank() && attachedImageUri == null) return
         if (_isSending.value) return
 
+        observeChatWorker(context)
         viewModelScope.launch {
             _isSending.value = true
             _errorMessage.value = null
@@ -353,10 +445,12 @@ class CookChatViewModel(
                 val now = LocalDateTime.now().toString()
                 val isFirstTurn: Boolean
                 val threadId: Long
+                val modelName: String
 
                 val existingThread = uiState.value.activeThread
                 if (existingThread == null) {
                     isFirstTurn = true
+                    modelName = _selectedModel.value
                     val defaultTitle = text.ifBlank { "Photo Check" }.take(40)
                     threadId = chatRepository.insertThread(
                         ChatThread(
@@ -364,7 +458,7 @@ class CookChatViewModel(
                             groundedRecipeId = _pendingRecipeId.value,
                             groundedRecipeScale = _pendingRecipeScale.value,
                             groundedShoppingListId = _pendingShoppingListId.value,
-                            modelName = _selectedModel.value,
+                            modelName = modelName,
                             createdAt = now,
                             updatedAt = now
                         )
@@ -373,6 +467,7 @@ class CookChatViewModel(
                 } else {
                     isFirstTurn = uiState.value.messages.isEmpty()
                     threadId = existingThread.id
+                    modelName = existingThread.modelName
                 }
 
                 // 1. Persist user message locally
@@ -386,100 +481,17 @@ class CookChatViewModel(
                     )
                 )
 
-                // 2. Encode attached image (if any) to resized JPEG base64
-                val imageBase64 = attachedImageUri?.let { encodeImageToBase64(context, it) }
-
-                // 3. Build history + grounding context
-                val allThreadMessages = chatRepository.getMessagesForThread(threadId).first()
-                val apiMessages = allThreadMessages.takeLast(20).mapIndexed { index, msg ->
-                    val isCurrent = index == allThreadMessages.takeLast(20).lastIndex
-                    CookChatApiMessage(
-                        role = msg.role,
-                        text = msg.text,
-                        imageBase64 = if (isCurrent) imageBase64 else null,
-                        imageMimeType = if (isCurrent && imageBase64 != null) "image/jpeg" else null
-                    )
-                }
-
-                val currentThread = chatRepository.getThreadById(threadId).first()
-                val grounding = buildGroundingPayload(
-                    recipeId = currentThread?.groundedRecipeId,
-                    recipeScale = currentThread?.groundedRecipeScale ?: 1.0,
-                    shoppingListId = currentThread?.groundedShoppingListId
-                )
-
-                // 4. Call server-side /api/cook-chat with optional runtime API key override from prefs
-                val prefsKey = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-                    .getString(KEY_COOK_CHAT_API_KEY, null)
-
-                val result = geminiService.sendCookChat(
+                // 2. Run network + grounding + actions in WorkManager so minimizing/swiping doesn't cut it
+                enqueueChatWorker(
                     context = context,
-                    request = CookChatRequest(
-                        model = currentThread?.modelName ?: _selectedModel.value,
-                        messages = apiMessages,
-                        grounding = grounding,
-                        generateTitle = isFirstTurn
-                    ),
-                    appKeyOverride = prefsKey
+                    threadId = threadId,
+                    model = modelName,
+                    isFirstTurn = isFirstTurn,
+                    imageUri = attachedImageUri?.toString()
                 )
-
-                result.onSuccess { response ->
-                    val replyTime = LocalDateTime.now().toString()
-
-                    // Persist newly captured memories (deduplicated)
-                    val existingMemories = chatRepository.getAllMemories().first()
-                    val savedMemoryLabels = mutableListOf<String>()
-                    response.newMemories.forEach { newMem ->
-                        val duplicate = existingMemories.any {
-                            it.content.equals(newMem.content, ignoreCase = true)
-                        }
-                        if (!duplicate && newMem.content.isNotBlank()) {
-                            chatRepository.insertMemory(
-                                KitchenMemory(
-                                    category = newMem.category,
-                                    content = newMem.content,
-                                    recipeId = newMem.recipeId,
-                                    createdAt = replyTime,
-                                    updatedAt = replyTime
-                                )
-                            )
-                            savedMemoryLabels.add(newMem.content)
-                        }
-                    }
-
-                    // Execute any pending Recipe / Shopping List CRUD actions and attach resulting IDs to richCards
-                    val resolvedCards = applyPendingActions(response.pendingActions, response.richCards)
-
-                    chatRepository.insertMessage(
-                        ChatMessage(
-                            threadId = threadId,
-                            role = "model",
-                            text = response.reply,
-                            savedMemoriesJson = savedMemoryLabels.takeIf { it.isNotEmpty() }
-                                ?.let { json.encodeToString(it) },
-                            suggestedTimersJson = response.suggestedTimers.takeIf { it.isNotEmpty() }
-                                ?.let { json.encodeToString(it) },
-                            richCardsJson = resolvedCards.takeIf { it.isNotEmpty() }
-                                ?.let { json.encodeToString(it) },
-                            createdAt = replyTime
-                        )
-                    )
-
-                    if (currentThread != null) {
-                        chatRepository.updateThread(
-                            currentThread.copy(
-                                title = response.threadTitle?.takeIf { it.isNotBlank() } ?: currentThread.title,
-                                updatedAt = replyTime
-                            )
-                        )
-                    }
-                }.onFailure { err ->
-                    _errorMessage.value = err.message ?: "Failed to reach Cook AI"
-                }
             } catch (e: Exception) {
                 Log.e("CookChatVM", "sendMessage error", e)
                 _errorMessage.value = e.message ?: "Unexpected chat error"
-            } finally {
                 _isSending.value = false
             }
         }
